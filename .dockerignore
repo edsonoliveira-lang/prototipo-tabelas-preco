@@ -1,0 +1,16 @@
+.env
+.env.*
+.venv/
+.git/
+.github/
+__pycache__/
+*.pyc
+.pytest_cache/
+saida/
+testes/
+gabarito/
+exemplo/
+n8n/
+docs/
+*.md
+*:Zone.Identifier
