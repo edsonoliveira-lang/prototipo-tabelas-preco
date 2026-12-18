@@ -1,0 +1,27 @@
+# Blueprint do Render: no painel, New > Blueprint e escolha este repositório.
+services:
+  - type: web
+    name: extrator-tabelas-preco
+    runtime: docker
+    plan: free
+    region: virginia          # região mais próxima do Brasil entre as do Render
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /saude
+    envVars:
+      # Segredos: o Render pede os valores na criação do Blueprint e eles
+      # nunca ficam neste arquivo.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: API_TOKEN
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: MODO_MOCK
+        value: "0"
+      - key: PRECO_ENTRADA_USD_1M
+        value: "0.30"
+      - key: PRECO_SAIDA_USD_1M
+        value: "2.50"
+      - key: COTACAO_USD_BRL
+        value: "5.50"
