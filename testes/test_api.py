@@ -1,4 +1,4 @@
-"""Teste da API em modo de demonstração (sem IA)."""
+"""Testes da API (sem IA: modo de demonstração ou recusas antes da chamada)."""
 import base64
 import io
 import sys
@@ -13,11 +13,11 @@ from openpyxl import load_workbook  # noqa: E402
 PDF = RAIZ / "exemplo" / "Case_IA_Tabela_de_Precos_Exemplo.pdf"
 
 
-def cliente(monkeypatch, token=None):
+def cliente(monkeypatch, token=None, mock=True):
     # Importa antes de ajustar o ambiente: o import carrega o .env local, e o
     # teste não pode depender do que estiver nele.
     import api
-    monkeypatch.setenv("MODO_MOCK", "1")
+    monkeypatch.setenv("MODO_MOCK", "1" if mock else "0")
     if token:
         monkeypatch.setenv("API_TOKEN", token)
     else:
@@ -25,9 +25,13 @@ def cliente(monkeypatch, token=None):
     return TestClient(api.app)
 
 
+def enviar(c, headers=None):
+    files = {"arquivo": (PDF.name, PDF.read_bytes(), "application/pdf")}
+    return c.post("/extrair", files=files, headers=headers or {})
+
+
 def test_extrair_pdf(monkeypatch):
-    c = cliente(monkeypatch)
-    r = c.post("/extrair", files={"arquivo": (PDF.name, PDF.read_bytes(), "application/pdf")})
+    r = enviar(cliente(monkeypatch))
     assert r.status_code == 200
     j = r.json()
     assert (j["linhas"], j["revisar"]) == (105, 9)
@@ -43,6 +47,16 @@ def test_recusa_arquivo_que_nao_e_pdf(monkeypatch):
 
 def test_exige_token_quando_configurado(monkeypatch):
     c = cliente(monkeypatch, token="segredo")
-    files = {"arquivo": (PDF.name, PDF.read_bytes(), "application/pdf")}
-    assert c.post("/extrair", files=files).status_code == 401
-    assert c.post("/extrair", files=files, headers={"Authorization": "Bearer segredo"}).status_code == 200
+    assert enviar(c).status_code == 401
+    assert enviar(c, {"Authorization": "Bearer errado"}).status_code == 401
+    assert enviar(c, {"Authorization": "Bearer segredo"}).status_code == 200
+
+
+def test_modo_ia_sem_token_configurado_recusa(monkeypatch):
+    # Sem API_TOKEN no servidor, o modo IA não pode ficar aberto ao público.
+    assert enviar(cliente(monkeypatch, mock=False)).status_code == 503
+
+
+def test_modo_ia_exige_token(monkeypatch):
+    assert enviar(cliente(monkeypatch, token="segredo", mock=False)).status_code == 401
+

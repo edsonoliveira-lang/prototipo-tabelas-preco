@@ -10,12 +10,16 @@ Endpoints:
 
 Variáveis de ambiente:
     GEMINI_API_KEY      chave da IA
+    GEMINI_MODEL        modelo da IA (padrão em llm.py)
     MODO_MOCK=1         usa a leitura gravada em fixtures/ (demonstração sem IA)
-    API_TOKEN           se definido, exige o cabeçalho "Authorization: Bearer <token>"
+    API_TOKEN           token exigido no cabeçalho "Authorization: Bearer <token>".
+                        Obrigatório quando MODO_MOCK != 1: sem ele, /extrair
+                        recusa tudo, para ninguém gastar a cota da IA.
 """
 import base64
 import logging
 import os
+import secrets
 import tempfile
 from pathlib import Path
 
@@ -27,6 +31,7 @@ RAIZ = Path(__file__).resolve().parent
 load_dotenv(RAIZ / ".env")
 
 from extrair import processar  # noqa: E402
+
 MOCK = RAIZ / "fixtures" / "leitura_manual_exemplo.json"
 LIMITE_MB = 20
 
@@ -36,16 +41,28 @@ log = logging.getLogger("extrator")
 app = FastAPI(title="Extrator de tabelas de preço", version="1.0")
 
 
+def modo_mock() -> bool:
+    return os.getenv("MODO_MOCK") == "1"
+
+
+def conferir_token(authorization: str | None) -> None:
+    token = os.getenv("API_TOKEN")
+    if not token:
+        if modo_mock():
+            return  # demonstração sem IA: não há custo a proteger
+        raise HTTPException(status_code=503, detail="API_TOKEN não configurado no servidor")
+    if not secrets.compare_digest(authorization or "", f"Bearer {token}"):
+        raise HTTPException(status_code=401, detail="Token inválido")
+
+
 @app.get("/saude")
 def saude():
-    return {"status": "ok", "modo": "mock" if os.getenv("MODO_MOCK") == "1" else "ia"}
+    return {"status": "ok", "modo": "mock" if modo_mock() else "ia"}
 
 
 @app.post("/extrair")
 async def extrair(arquivo: UploadFile = File(...), authorization: str | None = Header(default=None)):
-    token = os.getenv("API_TOKEN")
-    if token and authorization != f"Bearer {token}":
-        raise HTTPException(status_code=401, detail="Token inválido")
+    conferir_token(authorization)
 
     conteudo = await arquivo.read()
     if not conteudo.startswith(b"%PDF"):
@@ -59,8 +76,7 @@ async def extrair(arquivo: UploadFile = File(...), authorization: str | None = H
         pdf.write_bytes(conteudo)
         xlsx = Path(tmp) / f"{nome}_precos.xlsx"
         try:
-            resumo = processar(str(pdf), str(xlsx),
-                               mock=str(MOCK) if os.getenv("MODO_MOCK") == "1" else None)
+            resumo = processar(str(pdf), str(xlsx), mock=str(MOCK) if modo_mock() else None)
         except Exception as erro:  # a falha vira resposta clara para o fluxo tratar
             log.exception("falha ao processar %s", arquivo.filename)
             raise HTTPException(status_code=502, detail=f"Falha na extração: {erro}") from erro
