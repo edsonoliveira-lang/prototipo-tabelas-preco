@@ -5,8 +5,15 @@ páginas escaneadas (imagem). A resposta é forçada no formato do schema.py.
 Trocar de provedor (Claude, GPT, modelo local) exige mudar só este arquivo.
 """
 import os
+from pathlib import Path
+
+from dotenv import load_dotenv
 
 from schema import Extracao
+
+# Lê o .env local, se existir. Variáveis já definidas no ambiente (Render, Docker)
+# têm prioridade e não são sobrescritas.
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 MODELO_PADRAO = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 

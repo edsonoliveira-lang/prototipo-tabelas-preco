@@ -19,11 +19,14 @@ import os
 import tempfile
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 
-from extrair import processar
-
 RAIZ = Path(__file__).resolve().parent
+# Lê o .env local, se existir, sem sobrescrever variáveis já definidas no ambiente.
+load_dotenv(RAIZ / ".env")
+
+from extrair import processar  # noqa: E402
 MOCK = RAIZ / "fixtures" / "leitura_manual_exemplo.json"
 LIMITE_MB = 20
 

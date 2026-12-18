@@ -14,10 +14,14 @@ PDF = RAIZ / "exemplo" / "Case_IA_Tabela_de_Precos_Exemplo.pdf"
 
 
 def cliente(monkeypatch, token=None):
+    # Importa antes de ajustar o ambiente: o import carrega o .env local, e o
+    # teste não pode depender do que estiver nele.
+    import api
     monkeypatch.setenv("MODO_MOCK", "1")
     if token:
         monkeypatch.setenv("API_TOKEN", token)
-    import api
+    else:
+        monkeypatch.delenv("API_TOKEN", raising=False)
     return TestClient(api.app)
 
 
