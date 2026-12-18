@@ -4,7 +4,7 @@ Rodar:
     uvicorn api:app --host 0.0.0.0 --port 8000
 
 Endpoints:
-    GET  /saude     verificação simples
+    GET  /saude     verificação simples, com versão e modelo de IA em uso
     POST /extrair   recebe o PDF (campo "arquivo") e devolve o resumo em JSON
                     com a planilha em base64 (campo "planilha_base64")
 
@@ -33,7 +33,9 @@ RAIZ = Path(__file__).resolve().parent
 load_dotenv(RAIZ / ".env")
 
 from extrair import processar  # noqa: E402
+from llm import MODELO_PADRAO  # noqa: E402
 
+VERSAO = "1.1.0"
 MOCK = RAIZ / "fixtures" / "leitura_manual_exemplo.json"
 LIMITE_MB = 20
 
@@ -44,7 +46,7 @@ TRAVA_EXTRACAO = threading.Lock()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("extrator")
 
-app = FastAPI(title="Extrator de tabelas de preço", version="1.0")
+app = FastAPI(title="Extrator de tabelas de preço", version=VERSAO)
 
 
 def modo_mock() -> bool:
@@ -63,7 +65,14 @@ def conferir_token(authorization: str | None) -> None:
 
 @app.get("/saude")
 def saude():
-    return {"status": "ok", "modo": "mock" if modo_mock() else "ia"}
+    return {
+        "status": "ok",
+        "versao": VERSAO,
+        "commit": (os.getenv("RENDER_GIT_COMMIT") or "local")[:7],
+        "modo": "mock" if modo_mock() else "ia",
+        "modelo": "nenhum (leitura gravada)" if modo_mock() else MODELO_PADRAO,
+        "extracao_em_andamento": TRAVA_EXTRACAO.locked(),
+    }
 
 
 @app.post("/extrair")

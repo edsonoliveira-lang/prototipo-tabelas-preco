@@ -68,7 +68,14 @@ def test_uma_extracao_por_vez(monkeypatch):
     try:
         r = enviar(c)
         assert r.status_code == 429 and r.headers["Retry-After"] == "30"
+        assert c.get("/saude").json()["extracao_em_andamento"] is True
     finally:
         api.TRAVA_EXTRACAO.release()
     assert enviar(c).status_code == 200                  # liberada após a anterior
 
+
+def test_saude_informa_versao_e_modelo(monkeypatch):
+    import api
+    j = cliente(monkeypatch, mock=False).get("/saude").json()
+    assert j["status"] == "ok" and j["versao"] == api.VERSAO
+    assert j["modo"] == "ia" and j["modelo"] == api.MODELO_PADRAO
