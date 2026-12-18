@@ -36,7 +36,7 @@
             {
               "id": "6aef665e-84e4-4457-a312-7f1dde68aaed",
               "name": "api_url",
-              "value": "http://localhost:8000",
+              "value": "https://extrator-tabelas-preco.onrender.com",
               "type": "string"
             },
             {
@@ -62,6 +62,8 @@
       "parameters": {
         "method": "POST",
         "url": "={{ $('Configuração').item.json.api_url }}/extrair",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "contentType": "multipart-form-data",
         "bodyParameters": {
@@ -86,8 +88,9 @@
         0
       ],
       "retryOnFail": true,
-      "maxTries": 2,
-      "waitBetweenTries": 5000
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -137,15 +140,8 @@
       "parameters": {
         "method": "POST",
         "url": "=https://SUA-EVOLUTION-API/message/sendText/SUA-INSTANCIA",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "apikey",
-              "value": "SUA-CHAVE"
-            }
-          ]
-        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ number: '5521999999999', text: 'Tabela ' + $('Extrair preços (API)').item.json.tabela + ' processada: ' + $('Extrair preços (API)').item.json.revisar + ' itens para revisar. Planilha enviada por e-mail.' }) }}",
@@ -160,6 +156,38 @@
         0
       ],
       "disabled": true
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Configuração').item.json.email_revisor }}",
+        "subject": "=[FALHA] Tabela de preços não processada: {{ $('Nova tabela no e-mail').item.json.subject }}",
+        "emailType": "text",
+        "message": "=Não foi possível processar a tabela recebida por e-mail.\n\nE-mail: {{ $('Nova tabela no e-mail').item.json.subject }}\nRemetente: {{ $('Nova tabela no e-mail').item.json.from?.text ?? $('Nova tabela no e-mail').item.json.from }}\nMotivo: {{ $json.error?.message ?? $json.message ?? JSON.stringify($json) }}\n\nA API foi chamada 3 vezes. Confira se o serviço está no ar ({{ $('Configuração').item.json.api_url }}/saude) e processe a tabela manualmente se necessário.",
+        "options": {}
+      },
+      "id": "5b0f2f7e-3c55-4c1e-9a43-7d0d3f8f2a10",
+      "name": "Avisar falha",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Credenciais\n**Extrair preços (API)**: Header Auth com Name `Authorization` e Value `Bearer <API_TOKEN>`.\n**Gmail** (gatilho, envio e aviso de falha): OAuth2 do Gmail.\n\nA API no plano gratuito do Render dorme após 15 min: a primeira chamada leva cerca de 1 min (timeout de 180 s e até 3 tentativas). Se falhar, o revisor recebe o aviso de falha.",
+        "height": 220,
+        "width": 420
+      },
+      "id": "c1a7d9e2-6b3f-4f0a-8e21-0f4b9d6a3c55",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ]
     }
   ],
   "connections": {
@@ -190,6 +218,13 @@
         [
           {
             "node": "Planilha em arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar falha",
             "type": "main",
             "index": 0
           }
