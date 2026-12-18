@@ -7,6 +7,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ))
 
+import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 
@@ -79,3 +80,21 @@ def test_saude_informa_versao_e_modelo(monkeypatch):
     j = cliente(monkeypatch, mock=False).get("/saude").json()
     assert j["status"] == "ok" and j["versao"] == api.VERSAO
     assert j["modo"] == "ia" and j["modelo"] == api.MODELO_PADRAO
+
+
+# "with TestClient(...)" executa a inicialização da API (lifespan).
+def test_modo_ia_sem_token_nao_inicia(monkeypatch):
+    c = cliente(monkeypatch, mock=False)
+    with pytest.raises(RuntimeError, match="API_TOKEN"):
+        with c:
+            pass
+
+
+def test_modo_ia_com_token_inicia(monkeypatch):
+    with cliente(monkeypatch, token="segredo", mock=False) as c:
+        assert c.get("/saude").status_code == 200
+
+
+def test_modo_mock_sem_token_inicia(monkeypatch):
+    with cliente(monkeypatch) as c:
+        assert c.get("/saude").json()["modo"] == "mock"

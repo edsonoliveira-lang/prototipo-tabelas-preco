@@ -13,8 +13,8 @@ Variáveis de ambiente:
     GEMINI_MODEL        modelo da IA (padrão em llm.py)
     MODO_MOCK=1         usa a leitura gravada em fixtures/ (demonstração sem IA)
     API_TOKEN           token exigido no cabeçalho "Authorization: Bearer <token>".
-                        Obrigatório quando MODO_MOCK != 1: sem ele, /extrair
-                        recusa tudo, para ninguém gastar a cota da IA.
+                        Obrigatório quando MODO_MOCK != 1: sem ele, a API não
+                        inicia, para ninguém gastar a cota da IA.
 """
 import base64
 import logging
@@ -22,6 +22,7 @@ import os
 import secrets
 import tempfile
 import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -46,11 +47,23 @@ TRAVA_EXTRACAO = threading.Lock()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("extrator")
 
-app = FastAPI(title="Extrator de tabelas de preço", version=VERSAO)
-
 
 def modo_mock() -> bool:
     return os.getenv("MODO_MOCK") == "1"
+
+
+@asynccontextmanager
+async def ciclo_de_vida(_app: FastAPI):
+    # Falha ao iniciar em vez de subir aberta: no Render, o deploy aparece como
+    # falho e o log mostra o motivo.
+    if not modo_mock() and not os.getenv("API_TOKEN"):
+        raise RuntimeError("API_TOKEN não definido. Ele é obrigatório quando MODO_MOCK != 1.")
+    log.info("API iniciada: versao=%s modo=%s modelo=%s", VERSAO,
+             "mock" if modo_mock() else "ia", MODELO_PADRAO)
+    yield
+
+
+app = FastAPI(title="Extrator de tabelas de preço", version=VERSAO, lifespan=ciclo_de_vida)
 
 
 def conferir_token(authorization: str | None) -> None:
@@ -58,6 +71,7 @@ def conferir_token(authorization: str | None) -> None:
     if not token:
         if modo_mock():
             return  # demonstração sem IA: não há custo a proteger
+        # Segunda barreira: a inicialização já recusa subir nesse estado.
         raise HTTPException(status_code=503, detail="API_TOKEN não configurado no servidor")
     if not secrets.compare_digest(authorization or "", f"Bearer {token}"):
         raise HTTPException(status_code=401, detail="Token inválido")
