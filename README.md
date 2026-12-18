@@ -68,7 +68,7 @@ O que o protótipo tratou:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 
 # chave gratuita em https://aistudio.google.com/apikey
 export GEMINI_API_KEY="sua-chave"
