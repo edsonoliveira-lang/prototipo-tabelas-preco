@@ -114,12 +114,15 @@ cabeçalho `Authorization: Bearer <token>` no nó HTTP.
 ### Custo
 
 Cada leitura registra tokens e custo estimado (aba Resumo, resposta da API e log).
-Preços padrão do `gemini-2.5-flash`: US$ 0,30 por milhão de tokens de entrada e
+Preços padrão do `gemini-3.5-flash-lite`: US$ 0,30 por milhão de tokens de entrada e
 US$ 2,50 de saída; ajustáveis por `PRECO_ENTRADA_USD_1M`, `PRECO_SAIDA_USD_1M` e
 `COTACAO_USD_BRL`.
 
-O modelo pode ser trocado com `GEMINI_MODEL` (padrão `gemini-2.5-flash`). Para usar
-outro provedor (Claude, GPT, modelo local), basta reescrever `llm.py`.
+O modelo pode ser trocado com `GEMINI_MODEL` (padrão `gemini-3.5-flash-lite`). Para
+comparar o acerto, dá para usar o `gemini-3.5-flash` (US$ 1,50 de entrada e US$ 9,00 de
+saída por milhão de tokens), ajustando também `PRECO_ENTRADA_USD_1M` e
+`PRECO_SAIDA_USD_1M`. Para usar outro provedor (Claude, GPT, modelo local), basta
+reescrever `llm.py`.
 
 ## Arquivos
 

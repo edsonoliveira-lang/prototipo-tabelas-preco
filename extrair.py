@@ -23,6 +23,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 import regras
+from llm import ErroIA
 from schema import Extracao
 
 AZUL = PatternFill("solid", fgColor="1F3A5F")
@@ -198,7 +199,10 @@ def main():
     args = ap.parse_args()
 
     saida = args.saida or str(Path(args.pdf).with_suffix("")) + "_precos.xlsx"
-    r = processar(args.pdf, saida, args.mock, args.salvar_json)
+    try:
+        r = processar(args.pdf, saida, args.mock, args.salvar_json)
+    except ErroIA as erro:
+        sys.exit(f"Erro: {erro}")
 
     print(f"{r['linhas']} linhas de preço | {r['revisar']} para revisão | {r['aprovadas']} aprovadas automaticamente")
     print(f"Tempo: {r['segundos']} s | tokens {r['tokens_entrada']}/{r['tokens_saida']} | custo R$ {r['custo_brl']:.4f}")

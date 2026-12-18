@@ -15,13 +15,19 @@ from schema import Extracao
 # têm prioridade e não são sobrescritas.
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
-MODELO_PADRAO = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+MODELO_PADRAO = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
-# Preço por 1 milhão de tokens em US$ (gemini-2.5-flash, tabela do Google AI
-# Studio em dez/2026). Ajuste por variável de ambiente se o modelo ou o preço mudar.
+# Preço por 1 milhão de tokens em US$ (gemini-3.5-flash-lite: 0,30 de entrada e
+# 2,50 de saída, tabela do Google AI Studio em dez/2026). Ajuste por variável de
+# ambiente se o modelo ou o preço mudar.
 PRECO_ENTRADA_USD = float(os.getenv("PRECO_ENTRADA_USD_1M", "0.30"))
 PRECO_SAIDA_USD = float(os.getenv("PRECO_SAIDA_USD_1M", "2.50"))
 COTACAO_USD_BRL = float(os.getenv("COTACAO_USD_BRL", "5.50"))
+
+
+class ErroIA(RuntimeError):
+    """Falha de configuração ou de chamada à IA, com mensagem pronta para o usuário."""
+
 
 PROMPT = """Você é um assistente que transcreve tabelas de preço de fornecedores de móveis.
 
@@ -54,27 +60,36 @@ def calcular_custo(tokens_entrada: int, tokens_saida: int) -> dict:
 def extrair_com_ia(caminho_pdf: str, modelo: str = MODELO_PADRAO) -> tuple[Extracao, dict]:
     """Retorna a transcrição e o uso (tokens e custo) da chamada."""
     from google import genai
-    from google.genai import types
+    from google.genai import errors, types
 
     if not os.getenv("GEMINI_API_KEY") and not os.getenv("GOOGLE_API_KEY"):
-        raise SystemExit("Defina a variável de ambiente GEMINI_API_KEY.")
+        raise ErroIA("Defina GEMINI_API_KEY no arquivo .env (veja o .env.example).")
 
     with open(caminho_pdf, "rb") as f:
         pdf_bytes = f.read()
 
     cliente = genai.Client()
-    resposta = cliente.models.generate_content(
-        model=modelo,
-        contents=[
-            types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
-            PROMPT,
-        ],
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=Extracao,
-            temperature=0,
-        ),
-    )
+    try:
+        resposta = cliente.models.generate_content(
+            model=modelo,
+            contents=[
+                types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
+                PROMPT,
+            ],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=Extracao,
+                temperature=0,
+            ),
+        )
+    except errors.ClientError as erro:
+        if erro.code == 404:
+            raise ErroIA(
+                f"O modelo '{modelo}' não está disponível para esta chave da API. "
+                "Ajuste GEMINI_MODEL no arquivo .env (por exemplo, gemini-3.5-flash-lite)."
+            ) from erro
+        raise
+
     # Validação local do JSON: se o modelo fugir do formato, o erro aparece aqui.
     extracao = Extracao.model_validate_json(resposta.text)
 
