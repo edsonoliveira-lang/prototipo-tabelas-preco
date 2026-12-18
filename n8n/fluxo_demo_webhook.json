@@ -1,0 +1,204 @@
+{
+  "name": "Case Novo Ambiente | Tabela de preços (demonstração por webhook)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tabela-precos",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "0f5e6c1a-2d4b-4b8e-9c3a-1e7f2a9b6d01",
+      "name": "Receber PDF",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "7a3c9e52-4f1d-4c86-b0e2-5d8a1f6c3b47"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://extrator-tabelas-preco.onrender.com/extrair",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "arquivo",
+              "inputDataFieldName": "={{ Object.keys($input.item.binary ?? {})[0] }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "3b8d2f4e-7a1c-4e59-8d06-9f2c4a7e1b52",
+      "name": "Extrair preços (API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "toBinary",
+        "sourceProperty": "planilha_base64",
+        "binaryPropertyName": "planilha",
+        "options": {
+          "fileName": "={{ $json.nome_planilha }}",
+          "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        }
+      },
+      "id": "9c4e1a7b-2f3d-4a68-b5e1-6d0f8c2a4e93",
+      "name": "Planilha em arquivo",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "binary",
+        "responseDataSource": "set",
+        "inputFieldName": "planilha",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Disposition",
+                "value": "=attachment; filename=\"{{ $('Extrair preços (API)').item.json.nome_planilha.normalize('NFD').replace(/[^\\x20-\\x7E]/g, '').replace(/\"/g, '') }}\""
+              },
+              {
+                "name": "X-Linhas",
+                "value": "={{ $('Extrair preços (API)').item.json.linhas }}"
+              },
+              {
+                "name": "X-Aprovadas",
+                "value": "={{ $('Extrair preços (API)').item.json.aprovadas }}"
+              },
+              {
+                "name": "X-Revisar",
+                "value": "={{ $('Extrair preços (API)').item.json.revisar }}"
+              },
+              {
+                "name": "X-Revisar-Alta",
+                "value": "={{ $('Extrair preços (API)').item.json.revisar_alta }}"
+              },
+              {
+                "name": "X-Custo-BRL",
+                "value": "={{ $('Extrair preços (API)').item.json.custo_brl }}"
+              },
+              {
+                "name": "X-Segundos",
+                "value": "={{ $('Extrair preços (API)').item.json.segundos }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "5d2a8e6f-1b7c-4d39-a4f0-3e9b7c1d5a28",
+      "name": "Responder com a planilha",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ erro: 'Falha na extração da tabela', detalhe: $json.error?.message ?? $json.message ?? $json, dica: 'Envie um PDF no corpo multipart (campo arquivo). Se for a primeira chamada do dia, a API pode estar acordando: tente de novo em 1 minuto.' }) }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "e8b1c4d7-6a2f-4f05-9b3e-2c7d1a8f4e66",
+      "name": "Responder com erro",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Demonstração ao vivo\nPOST com o PDF (multipart) na URL de produção do webhook e a resposta é a planilha .xlsx. O resumo vem nos cabeçalhos X-Linhas, X-Revisar, X-Custo-BRL.\n\n**Credenciais (Header Auth):**\n- **Receber PDF**: token da demonstração, quem chama o webhook envia `Authorization: Bearer <token-demo>`\n- **Extrair preços (API)**: `Authorization` = `Bearer <API_TOKEN do Render>`\n\nAntes de apresentar, acorde a API abrindo /saude (plano gratuito dorme após 15 min).",
+        "height": 280,
+        "width": 460
+      },
+      "id": "a4f7d2c9-8e1b-4c63-9d5a-0b6e3f2c7d11",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Receber PDF": {
+      "main": [
+        [
+          {
+            "node": "Extrair preços (API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair preços (API)": {
+      "main": [
+        [
+          {
+            "node": "Planilha em arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder com erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planilha em arquivo": {
+      "main": [
+        [
+          {
+            "node": "Responder com a planilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}
