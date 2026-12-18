@@ -1,0 +1,227 @@
+{
+  "name": "Case Novo Ambiente | Tabela de preços (e-mail → revisão)",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 10,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "has:attachment filename:pdf label:tabelas-de-preco is:unread"
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      },
+      "id": "272072a9-ab06-4ac2-97e6-7afdd3fb0a2e",
+      "name": "Nova tabela no e-mail",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6aef665e-84e4-4457-a312-7f1dde68aaed",
+              "name": "api_url",
+              "value": "http://localhost:8000",
+              "type": "string"
+            },
+            {
+              "id": "d91a9b3c-9027-4815-bd8d-d614ac1e7b04",
+              "name": "email_revisor",
+              "value": "revisor@empresa.com.br",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "65fee0e5-ea19-4ab5-b2a0-6baf72f7cda4",
+      "name": "Configuração",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuração').item.json.api_url }}/extrair",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "arquivo",
+              "inputDataFieldName": "attachment_0"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "0d7115db-6197-4788-8570-d709346aecc7",
+      "name": "Extrair preços (API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "operation": "toBinary",
+        "sourceProperty": "planilha_base64",
+        "binaryPropertyName": "planilha",
+        "options": {
+          "fileName": "={{ $json.nome_planilha }}",
+          "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        }
+      },
+      "id": "8b657912-6e07-49c5-a187-38adafcab8df",
+      "name": "Planilha em arquivo",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Configuração').item.json.email_revisor }}",
+        "subject": "={{ $('Extrair preços (API)').item.json.revisar > 0 ? '[REVISAR ' + $('Extrair preços (API)').item.json.revisar + ']' : '[OK]' }} Tabela {{ $('Extrair preços (API)').item.json.tabela }} {{ $('Extrair preços (API)').item.json.fornecedor }}",
+        "emailType": "text",
+        "message": "=Tabela {{ $('Extrair preços (API)').item.json.tabela }} de {{ $('Extrair preços (API)').item.json.fornecedor }} processada.\n\nLinhas de preço: {{ $('Extrair preços (API)').item.json.linhas }}\nAprovadas automaticamente: {{ $('Extrair preços (API)').item.json.aprovadas }}\nPara revisar: {{ $('Extrair preços (API)').item.json.revisar }} (prioridade alta: {{ $('Extrair preços (API)').item.json.revisar_alta }})\nCódigos faltando: {{ $('Extrair preços (API)').item.json.codigos_faltando.join(', ') || 'nenhum' }}\nCusto da leitura: R$ {{ $('Extrair preços (API)').item.json.custo_brl }}\n\nItens para conferir:\n{{ $('Extrair preços (API)').item.json.itens_revisao.map(i => '- ' + i.codigo + ' ' + i.variacao + ': ' + (i.preco ?? 'sem preço') + ' | ' + i.alertas.join('; ')).join('\\n') }}\n\nA planilha está anexa. Confira a aba Revisão antes de lançar os preços no sistema.",
+        "options": {
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "planilha"
+              }
+            ]
+          }
+        }
+      },
+      "id": "1ea8e2ba-2d71-4721-88eb-ca11c5ed8f3e",
+      "name": "Enviar para revisão",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://SUA-EVOLUTION-API/message/sendText/SUA-INSTANCIA",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "SUA-CHAVE"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: '5521999999999', text: 'Tabela ' + $('Extrair preços (API)').item.json.tabela + ' processada: ' + $('Extrair preços (API)').item.json.revisar + ' itens para revisar. Planilha enviada por e-mail.' }) }}",
+        "options": {}
+      },
+      "id": "bb7c75da-ab8b-477f-bef3-070d7735f399",
+      "name": "Aviso por WhatsApp (opcional)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "Nova tabela no e-mail": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração": {
+      "main": [
+        [
+          {
+            "node": "Extrair preços (API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair preços (API)": {
+      "main": [
+        [
+          {
+            "node": "Planilha em arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planilha em arquivo": {
+      "main": [
+        [
+          {
+            "node": "Enviar para revisão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar para revisão": {
+      "main": [
+        [
+          {
+            "node": "Aviso por WhatsApp (opcional)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

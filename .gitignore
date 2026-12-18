@@ -1,0 +1,7 @@
+.env
+__pycache__/
+*.pyc
+saida/
+.venv/
+*:Zone.Identifier
+.pytest_cache/

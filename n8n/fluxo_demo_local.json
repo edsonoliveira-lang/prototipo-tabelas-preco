@@ -1,0 +1,193 @@
+{
+  "name": "Case Novo Ambiente | Tabela de preços (demonstração local)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "946b70b4-b064-451c-85fc-3ed221909b58",
+      "name": "Executar demonstração",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "14596290-8f37-4142-9761-633b88053e1e",
+              "name": "api_url",
+              "value": "http://localhost:8000",
+              "type": "string"
+            },
+            {
+              "id": "38917cca-30b0-4696-93e2-419d14cf8272",
+              "name": "pdf_path",
+              "value": "/home/edson/projetos/prototipo-tabelas-preco/exemplo/Case_IA_Tabela_de_Precos_Exemplo.pdf",
+              "type": "string"
+            },
+            {
+              "id": "eee41ad7-43f2-49ee-82af-2c68ad5bb5e4",
+              "name": "pasta_saida",
+              "value": "/home/edson/projetos/prototipo-tabelas-preco/saida",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4cf5172f-95c8-4c90-9d9e-ddff5f10b235",
+      "name": "Configuração",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $json.pdf_path }}",
+        "options": {}
+      },
+      "id": "8c2f438a-368e-48a2-a5b2-521bebfca920",
+      "name": "Ler PDF",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuração').item.json.api_url }}/extrair",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "arquivo",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "918ea6ec-bcec-4407-9b69-87ca8e43043c",
+      "name": "Extrair preços (API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "operation": "toBinary",
+        "sourceProperty": "planilha_base64",
+        "binaryPropertyName": "planilha",
+        "options": {
+          "fileName": "={{ $json.nome_planilha }}",
+          "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        }
+      },
+      "id": "f855e133-4c7e-4542-8f61-79d2d60d00ee",
+      "name": "Planilha em arquivo",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Configuração').item.json.pasta_saida }}/{{ $('Extrair preços (API)').item.json.nome_planilha }}",
+        "dataPropertyName": "planilha",
+        "options": {}
+      },
+      "id": "6e9be024-deba-404f-81bb-5d1e632be299",
+      "name": "Salvar planilha",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Executar demonstração": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração": {
+      "main": [
+        [
+          {
+            "node": "Ler PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler PDF": {
+      "main": [
+        [
+          {
+            "node": "Extrair preços (API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair preços (API)": {
+      "main": [
+        [
+          {
+            "node": "Planilha em arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planilha em arquivo": {
+      "main": [
+        [
+          {
+            "node": "Salvar planilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

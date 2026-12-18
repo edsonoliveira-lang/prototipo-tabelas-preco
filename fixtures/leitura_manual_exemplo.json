@@ -1,0 +1,679 @@
+{
+  "cabecalho": {
+    "fornecedor": "Oficina Modelo Móveis",
+    "numero_tabela": "27",
+    "vigencia_inicio": "04/01/2027",
+    "condicoes": [
+      "Preços em reais (R$), por unidade, sem IPI. O IPI de 5% é destacado na nota fiscal.",
+      "Preços para entrega na cidade do Rio de Janeiro. Para outras cidades, o frete é cotado à parte.",
+      "Prazo de produção: 45 dias úteis após a confirmação do pedido e o pagamento do sinal.",
+      "Pagamento: 30% de sinal e o restante na entrega. Desconto de 3% para pagamento à vista.",
+      "Tecido do cliente (COM): usar o preço da Grade 1 e somar 8%. O cliente envia 10% a mais de tecido.",
+      "Medidas em centímetros (largura × profundidade × altura), com variação de até 2 cm.",
+      "Preços sujeitos a alteração sem aviso. Vale a tabela vigente na data do pedido."
+    ]
+  },
+  "itens": [
+    {
+      "pagina": 2,
+      "codigo": "JAT-01",
+      "produto": "Sofá Jatobá",
+      "configuracao": "2 lugares",
+      "medidas": "180 × 95 × 80",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "9.870,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "10.540,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "11.620,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "12.380,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "15.900,00"
+        }
+      ]
+    },
+    {
+      "pagina": 2,
+      "codigo": "JAT-02",
+      "produto": "Sofá Jatobá",
+      "configuracao": "3 lugares",
+      "medidas": "220 × 95 × 80",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "12.950,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "1.389,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "15.210,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "16.240,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "20.850,00"
+        }
+      ]
+    },
+    {
+      "pagina": 2,
+      "codigo": "JAT-03",
+      "produto": "Sofá Jatobá",
+      "configuracao": "3 lugares com chaise",
+      "medidas": "280 × 160 × 80",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "17.480,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "18.750,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "20.530,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "21.920,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "28.140,00"
+        }
+      ]
+    },
+    {
+      "pagina": 2,
+      "codigo": "CAM-01",
+      "produto": "Poltrona Cambará",
+      "configuracao": "Única",
+      "medidas": "78 × 82 × 95",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "4.290,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "4.580,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "5.040,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "—"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "7.490,00"
+        }
+      ]
+    },
+    {
+      "pagina": 2,
+      "codigo": "ING-01",
+      "produto": "Poltrona Ingá",
+      "configuracao": "Com braços",
+      "medidas": "75 × 80 × 78",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "3.690,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "3.940,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "4.340,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "4.630,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "5.950,00"
+        }
+      ]
+    },
+    {
+      "pagina": 2,
+      "codigo": "ING-02",
+      "produto": "Poltrona Ingá",
+      "configuracao": "Sem braços",
+      "medidas": "62 × 80 × 78",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "3.150,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "3.360,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "3.700,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "3.950,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "5.080,00"
+        }
+      ]
+    },
+    {
+      "pagina": 2,
+      "codigo": "ARO-01",
+      "produto": "Chaise Aroeira",
+      "configuracao": "Única",
+      "medidas": "165 × 70 × 85",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "6.120,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "6.540,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "7.200,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "7.690,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "9.880,00"
+        }
+      ]
+    },
+    {
+      "pagina": 2,
+      "codigo": "IPE-01",
+      "produto": "Sofá Ipê",
+      "configuracao": "Módulo de canto",
+      "medidas": "100 × 100 × 75",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "5.980,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "6.390,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "7.040,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "7.510,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "sob consulta"
+        }
+      ]
+    },
+    {
+      "pagina": 2,
+      "codigo": "IPE-02",
+      "produto": "Sofá Ipê",
+      "configuracao": "Módulo central",
+      "medidas": "90 × 100 × 75",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "4.870,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "5.200,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "5.730,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "6.110,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "7.860,00"
+        }
+      ]
+    },
+    {
+      "pagina": 3,
+      "codigo": "IPE-03",
+      "produto": "Sofá Ipê",
+      "configuracao": "Módulo chaise",
+      "medidas": "90 × 160 × 75",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "6.640,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "7.090,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "7.810,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "8.340,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "10.720,00"
+        }
+      ]
+    },
+    {
+      "pagina": 3,
+      "codigo": "IPE-04",
+      "produto": "Sofá Ipê",
+      "configuracao": "Pufe do módulo",
+      "medidas": "90 × 90 × 42",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "2.380,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "2.540,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "2.800,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "2.990,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "3.840,00"
+        }
+      ]
+    },
+    {
+      "pagina": 3,
+      "codigo": "PER-01",
+      "produto": "Sofá Peroba",
+      "configuracao": "2 lugares",
+      "medidas": "170 × 90 × 82",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "8.640,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "9.230,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "10.170,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "10.860,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "13.960,00"
+        }
+      ]
+    },
+    {
+      "pagina": 3,
+      "codigo": "PER-02",
+      "produto": "Sofá Peroba",
+      "configuracao": "3 lugares",
+      "medidas": "210 × 90 × 82",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "10.980,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "11.730,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "12.920,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "13.800,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "17.730,00"
+        }
+      ]
+    },
+    {
+      "pagina": 3,
+      "codigo": "SEI-01",
+      "produto": "Pufe Seixo",
+      "configuracao": "Redondo Ø 50",
+      "medidas": "50 × 50 × 42",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "1.240,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "1.320,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "1.460,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "1.560,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "2.010,00"
+        }
+      ]
+    },
+    {
+      "pagina": 3,
+      "codigo": "SEI-02",
+      "produto": "Pufe Seixo",
+      "configuracao": "Redondo Ø 70",
+      "medidas": "70 × 70 × 42",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "1.690,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "1.800,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "1.990,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "2.120,00"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "2.730,00"
+        }
+      ]
+    },
+    {
+      "pagina": 4,
+      "codigo": "BAS-180",
+      "produto": "Mesa de jantar Basalto",
+      "configuracao": null,
+      "medidas": "180 × 90 × 76",
+      "precos": [
+        {
+          "variacao": "Freijó",
+          "preco_texto": "6.850,00"
+        },
+        {
+          "variacao": "Nogueira",
+          "preco_texto": "7.320,00"
+        },
+        {
+          "variacao": "Laca off-white",
+          "preco_texto": "6.240,00"
+        }
+      ]
+    },
+    {
+      "pagina": 4,
+      "codigo": "BAS-220",
+      "produto": "Mesa de jantar Basalto",
+      "configuracao": null,
+      "medidas": "220 × 100 × 76",
+      "precos": [
+        {
+          "variacao": "Freijó",
+          "preco_texto": "8.190,00"
+        },
+        {
+          "variacao": "Nogueira",
+          "preco_texto": "8.760,00"
+        },
+        {
+          "variacao": "Laca off-white",
+          "preco_texto": "7.450,00"
+        }
+      ]
+    },
+    {
+      "pagina": 4,
+      "codigo": "SAL-01",
+      "produto": "Cadeira Sálvia",
+      "configuracao": null,
+      "medidas": "48 × 55 × 82",
+      "precos": [
+        {
+          "variacao": "Freijó, tecido Grade 1",
+          "preco_texto": "1.890,00"
+        },
+        {
+          "variacao": "Freijó, tecido Grade 2",
+          "preco_texto": "2.040,00"
+        },
+        {
+          "variacao": "Freijó, couro",
+          "preco_texto": "2.380,00"
+        },
+        {
+          "variacao": "Nogueira, tecido Grade 1",
+          "preco_texto": "1.990,00"
+        },
+        {
+          "variacao": "Nogueira, tecido Grade 2",
+          "preco_texto": "2.140,00"
+        },
+        {
+          "variacao": "Nogueira, couro",
+          "preco_texto": "2.480,00"
+        }
+      ]
+    },
+    {
+      "pagina": 4,
+      "codigo": "QUA-45",
+      "produto": "Mesa lateral Quartzo",
+      "configuracao": null,
+      "medidas": "Ø 45 × 55",
+      "precos": [
+        {
+          "variacao": "Mármore branco",
+          "preco_texto": "2.480,00"
+        },
+        {
+          "variacao": "Mármore Marquina",
+          "preco_texto": "2.690,00"
+        },
+        {
+          "variacao": "Travertino",
+          "preco_texto": "2.350"
+        }
+      ]
+    },
+    {
+      "pagina": 4,
+      "codigo": "ALE-65",
+      "produto": "Banqueta Alecrim",
+      "configuracao": "Assento a 65 cm (balcão)",
+      "medidas": null,
+      "precos": [
+        {
+          "variacao": "Freijó",
+          "preco_texto": "1.390,00",
+          "preco_riscado_texto": "1.650,00",
+          "valido_ate": "31/01/2027",
+          "nota": "Promoção válida para pedidos até 31/01/2027"
+        },
+        {
+          "variacao": "Preto fosco",
+          "preco_texto": "1.480,00"
+        }
+      ]
+    },
+    {
+      "pagina": 4,
+      "codigo": "ALE-75",
+      "produto": "Banqueta Alecrim",
+      "configuracao": "Assento a 75 cm (bar)",
+      "medidas": null,
+      "precos": [
+        {
+          "variacao": "Freijó",
+          "preco_texto": "1.720,00"
+        },
+        {
+          "variacao": "Preto fosco",
+          "preco_texto": "1.560,00"
+        }
+      ]
+    },
+    {
+      "pagina": 4,
+      "codigo": "ARD-160",
+      "produto": "Aparador Ardósia",
+      "configuracao": null,
+      "medidas": "160 × 45 × 80",
+      "precos": [
+        {
+          "variacao": "Freijó",
+          "preco_texto": "5.980,00"
+        },
+        {
+          "variacao": "Nogueira",
+          "preco_texto": "6.420,00"
+        },
+        {
+          "variacao": "Laca colorida",
+          "preco_texto": "sob consulta"
+        }
+      ]
+    },
+    {
+      "pagina": 5,
+      "codigo": "JUC-01",
+      "produto": "Poltrona Juçara",
+      "configuracao": null,
+      "medidas": "80 × 85 × 90",
+      "precos": [
+        {
+          "variacao": "Grade 1",
+          "preco_texto": "5.290,00"
+        },
+        {
+          "variacao": "Grade 2",
+          "preco_texto": "5.640,00"
+        },
+        {
+          "variacao": "Grade 3",
+          "preco_texto": "6.180,00"
+        },
+        {
+          "variacao": "Grade 4",
+          "preco_texto": "—"
+        },
+        {
+          "variacao": "Couro",
+          "preco_texto": "7.350,00"
+        }
+      ]
+    },
+    {
+      "pagina": 5,
+      "codigo": "CAL-01",
+      "produto": "Mesa de centro Calcário",
+      "configuracao": null,
+      "medidas": "100 × 60 × 35",
+      "precos": [
+        {
+          "variacao": "Freijó",
+          "preco_texto": "3.780,00"
+        },
+        {
+          "variacao": "Travertino",
+          "preco_texto": "4.250,00"
+        }
+      ]
+    }
+  ],
+  "correcoes": [
+    {
+      "tipo": "CORRECAO_PRECO",
+      "codigo": "CAM-01",
+      "variacao": "Couro",
+      "preco_texto": "7.940,00",
+      "data": null,
+      "texto_original": "Poltrona Cambará (CAM-01), couro: R$ 7.940,00. O valor impresso na página 2 está errado."
+    },
+    {
+      "tipo": "DESCONTINUACAO",
+      "codigo": "QUA-45",
+      "variacao": "Travertino",
+      "preco_texto": null,
+      "data": "31/03/2027",
+      "texto_original": "Mesa lateral Quartzo em Travertino (QUA-45) sai de linha em 31/03/2027. Pedidos aceitos até essa data."
+    },
+    {
+      "tipo": "PRECO_A_PARTIR_DE",
+      "codigo": "ALE-65",
+      "variacao": "Freijó",
+      "preco_texto": "1.650,00",
+      "data": "31/01/2027",
+      "texto_original": "Banqueta Alecrim 65 cm em Freijó (ALE-65): depois de 31/01/2027, volta a valer R$ 1.650,00."
+    }
+  ]
+}
