@@ -21,10 +21,12 @@ import logging
 import os
 import secrets
 import tempfile
+import threading
 from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
 RAIZ = Path(__file__).resolve().parent
 # Lê o .env local, se existir, sem sobrescrever variáveis já definidas no ambiente.
@@ -34,6 +36,10 @@ from extrair import processar  # noqa: E402
 
 MOCK = RAIZ / "fixtures" / "leitura_manual_exemplo.json"
 LIMITE_MB = 20
+
+# Uma extração por vez: cada leitura custa tokens, e o plano gratuito tem pouca
+# memória. Quem chegar com outra em andamento recebe 429 e tenta de novo.
+TRAVA_EXTRACAO = threading.Lock()
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("extrator")
@@ -70,17 +76,26 @@ async def extrair(arquivo: UploadFile = File(...), authorization: str | None = H
     if len(conteudo) > LIMITE_MB * 1024 * 1024:
         raise HTTPException(status_code=413, detail=f"PDF maior que {LIMITE_MB} MB")
 
-    nome = Path(arquivo.filename or "tabela.pdf").stem
-    with tempfile.TemporaryDirectory() as tmp:
-        pdf = Path(tmp) / f"{nome}.pdf"
-        pdf.write_bytes(conteudo)
-        xlsx = Path(tmp) / f"{nome}_precos.xlsx"
-        try:
-            resumo = processar(str(pdf), str(xlsx), mock=str(MOCK) if modo_mock() else None)
-        except Exception as erro:  # a falha vira resposta clara para o fluxo tratar
-            log.exception("falha ao processar %s", arquivo.filename)
-            raise HTTPException(status_code=502, detail=f"Falha na extração: {erro}") from erro
-        planilha = base64.b64encode(xlsx.read_bytes()).decode()
+    if not TRAVA_EXTRACAO.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="Já existe uma extração em andamento; tente de novo em instantes",
+                            headers={"Retry-After": "30"})
+    try:
+        nome = Path(arquivo.filename or "tabela.pdf").stem
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = Path(tmp) / f"{nome}.pdf"
+            pdf.write_bytes(conteudo)
+            xlsx = Path(tmp) / f"{nome}_precos.xlsx"
+            try:
+                # Fora do laço de eventos: a leitura leva dezenas de segundos e o
+                # /saude precisa continuar respondendo ao health check do Render.
+                resumo = await run_in_threadpool(
+                    processar, str(pdf), str(xlsx), mock=str(MOCK) if modo_mock() else None)
+            except Exception as erro:  # a falha vira resposta clara para o fluxo tratar
+                log.exception("falha ao processar %s", arquivo.filename)
+                raise HTTPException(status_code=502, detail=f"Falha na extração: {erro}") from erro
+            planilha = base64.b64encode(xlsx.read_bytes()).decode()
+    finally:
+        TRAVA_EXTRACAO.release()
 
     # Log estruturado: base para monitoramento de volume, revisão e custo.
     log.info("extracao arquivo=%s linhas=%s revisar=%s custo_brl=%s segundos=%s",

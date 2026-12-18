@@ -60,3 +60,15 @@ def test_modo_ia_sem_token_configurado_recusa(monkeypatch):
 def test_modo_ia_exige_token(monkeypatch):
     assert enviar(cliente(monkeypatch, token="segredo", mock=False)).status_code == 401
 
+
+def test_uma_extracao_por_vez(monkeypatch):
+    import api
+    c = cliente(monkeypatch)
+    assert api.TRAVA_EXTRACAO.acquire(blocking=False)   # simula extração em andamento
+    try:
+        r = enviar(c)
+        assert r.status_code == 429 and r.headers["Retry-After"] == "30"
+    finally:
+        api.TRAVA_EXTRACAO.release()
+    assert enviar(c).status_code == 200                  # liberada após a anterior
+
