@@ -59,3 +59,11 @@ def test_webhook_protegido_e_responde_com_planilha():
     assert gancho["responseMode"] == "responseNode"
     resposta = nos["Responder com a planilha"]["parameters"]
     assert resposta["respondWith"] == "binary" and resposta["inputFieldName"] == "planilha"
+
+
+def test_erro_do_webhook_nao_usa_502():
+    # A Cloudflare do n8n Cloud substitui respostas 502 pela página de erro dela,
+    # e o motivo da falha se perde.
+    f = carregar(PASTA / "fluxo_demo_webhook.json")
+    erro = next(n for n in f["nodes"] if n["name"] == "Responder com erro")
+    assert erro["parameters"]["options"]["responseCode"] == 424

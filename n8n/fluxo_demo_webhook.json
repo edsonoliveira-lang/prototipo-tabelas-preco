@@ -126,7 +126,7 @@
         "respondWith": "json",
         "responseBody": "={{ JSON.stringify({ erro: 'Falha na extração da tabela', detalhe: $json.error?.message ?? $json.message ?? $json, dica: 'Envie um PDF no corpo multipart (campo arquivo). Se for a primeira chamada do dia, a API pode estar acordando: tente de novo em 1 minuto.' }) }}",
         "options": {
-          "responseCode": 502
+          "responseCode": 424
         }
       },
       "id": "e8b1c4d7-6a2f-4f05-9b3e-2c7d1a8f4e66",
@@ -140,7 +140,7 @@
     },
     {
       "parameters": {
-        "content": "## Demonstração ao vivo\nPOST com o PDF (multipart) na URL de produção do webhook e a resposta é a planilha .xlsx. O resumo vem nos cabeçalhos X-Linhas, X-Revisar, X-Custo-BRL.\n\n**Credenciais (Header Auth):**\n- **Receber PDF**: token da demonstração, quem chama o webhook envia `Authorization: Bearer <token-demo>`\n- **Extrair preços (API)**: `Authorization` = `Bearer <API_TOKEN do Render>`\n\nAntes de apresentar, acorde a API abrindo /saude (plano gratuito dorme após 15 min).",
+        "content": "## Demonstração ao vivo\nPOST com o PDF (multipart) na URL de produção do webhook e a resposta é a planilha .xlsx. O resumo vem nos cabeçalhos X-Linhas, X-Revisar, X-Custo-BRL. Se a API falhar, a resposta é 424 com o motivo em JSON (não 502: a Cloudflare do n8n Cloud troca 502 pela página dela).\n\n**Credenciais (Header Auth):**\n- **Receber PDF**: token da demonstração, quem chama o webhook envia `Authorization: Bearer <token-demo>`\n- **Extrair preços (API)**: `Authorization` = `Bearer <API_TOKEN do Render>`\n\nAntes de apresentar, acorde a API abrindo /saude (plano gratuito dorme após 15 min).",
         "height": 280,
         "width": 460
       },
