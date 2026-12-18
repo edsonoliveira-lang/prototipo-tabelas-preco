@@ -1,7 +1,9 @@
 .env
 __pycache__/
 *.pyc
-saida/
+# Saídas locais ficam fora do git, exceto a planilha entregável do case
+saida/*
+!saida/tabela_27_precos.xlsx
 .venv/
 *:Zone.Identifier
 .pytest_cache/
