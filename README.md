@@ -9,10 +9,10 @@ com as linhas duvidosas separadas para conferência humana.
 | | |
 |---|---|
 | API publicada | https://extrator-tabelas-preco.onrender.com (`GET /saude`, `POST /extrair` com token) |
-| Acerto no PDF de exemplo | **105 de 105 preços (100%)** em 3 leituras de 18/12; em 19/12, 3 leituras com falhas da IA (98, 80 e 103 de 105), cada uma tratada por regra ou releitura ([testes reais](#testes-reais-de-1912)) |
-| Custo medido | **R$ 0,087 a R$ 0,147 por leitura completa** (`gemini-3.5-flash-lite`, 6 medições) |
-| Tempo por tabela | 13,7 a 23,9 s por leitura completa (mesmas 6 medições) |
-| Entregável | [`saida/tabela_27_precos.xlsx`](saida/tabela_27_precos.xlsx), gerada pela API publicada em 18/12 (105/105) |
+| Acerto no PDF de exemplo | Rodada final (versão 1.5.0, 5 execuções pelo webhook): **4 de 5 com 105 de 105**, **0 preços errados** nas 5; a outra teve texto corrompido pela IA, com todas as linhas afetadas enviadas para revisão ([rodada final](#rodada-final-versão-150)) |
+| Custo medido | **R$ 0,10 a R$ 0,14 por tabela** (`gemini-3.5-flash-lite`, com a releitura da página escaneada) |
+| Tempo por tabela | **16 a 21 s** de processamento na API (18,5 a 25,4 s de ponta a ponta pelo webhook) |
+| Entregável | [`saida/tabela_27_precos.xlsx`](saida/tabela_27_precos.xlsx), gerada pela API publicada (1.5.0) em 19/12: 105/105, 0 linhas corrompidas |
 
 **Divisão de papéis:** a IA lê (o trabalho repetitivo que hoje é digitado), as
 regras decidem (de forma auditável) e a pessoa confere só as exceções.
@@ -111,6 +111,30 @@ leitura, e a releitura automática recuperou os 7 itens (105 linhas no final).
 
 A lição dos três casos: a mesma entrada produz saídas diferentes do modelo, e cada
 falha encontrada virou uma conferência determinística, que não depende da IA acertar.
+Uma rodada de 5 execuções com a versão 1.4.0 mostrou mais dois casos (nota "volta a
+valer" lida como errata no ALE-65 e texto corrompido), tratados na 1.5.0 (ver
+[Problemas conhecidos](#problemas-conhecidos)).
+
+### Rodada final (versão 1.5.0)
+
+5 execuções seguidas pelo webhook do n8n Cloud, em 19/12, com `gemini-3.5-flash-lite`,
+avaliadas com `avaliar.py`:
+
+| Execução | Preços certos | Errados | Faltando | Divergência de nome | Linhas com texto corrompido | Para revisão | Tempo na API | Custo |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 105/105 | 0 | 0 | 0 | 0 | 9 | 19,2 s | R$ 0,1013 |
+| 2 | 105/105 | 0 | 0 | 0 | 0 | 9 | 16,6 s | R$ 0,1013 |
+| 3 | 85/105 | 0 | 0 | 20 | 103 | 103 | 17,6 s | R$ 0,1103 |
+| 4 | 105/105 | 0 | 0 | 0 | 0 | 9 | 21,0 s | R$ 0,1400 |
+| 5 | 105/105 | 0 | 0 | 0 | 0 | 9 | 16,0 s | R$ 0,1003 |
+
+- **4 de 5 perfeitas** e **0 preços errados** nas 5.
+- Na execução 3, o modelo corrompeu caracteres em 103 linhas (20 nomes e 100
+  medidas; os preços estavam certos). As 103 foram para revisão com alerta ALTA
+  "texto com caracteres corrompidos pela IA", em vez de passarem sem aviso.
+- Nenhuma execução pulou a página 5 nem itens dela; em todas, a releitura conferiu os
+  mesmos códigos.
+- A execução 1 é a planilha de entrega.
 
 O que o protótipo tratou:
 
@@ -129,7 +153,24 @@ O que o protótipo tratou:
 
 Chamadas reais com o PDF de exemplo (5 páginas), com `gemini-3.5-flash-lite`
 (US$ 0,30 por milhão de tokens de entrada e US$ 2,50 de saída; cotação de R$ 5,50).
-Todas são de uma leitura completa, sem a releitura da página escaneada:
+
+**Versão atual (1.5.0), com a releitura da página escaneada:** rodada final de 5
+execuções pelo webhook, em 19/12 (detalhe em
+[Rodada final](#rodada-final-versão-150)):
+
+| Execução | Tokens de entrada | Tokens de saída | Tempo na API | Custo |
+|---|---|---|---|---|
+| 1 | 4.202 | 6.862 | 19,2 s | R$ 0,1013 |
+| 2 | 4.202 | 6.862 | 16,6 s | R$ 0,1013 |
+| 3 | 4.202 | 7.515 | 17,6 s | R$ 0,1103 |
+| 4 | 4.202 | 9.676 | 21,0 s | R$ 0,1400 |
+| 5 | 4.202 | 6.793 | 16,0 s | R$ 0,1003 |
+
+- Faixa medida: **16 a 21 s** na API e **R$ 0,10 a R$ 0,14** por tabela, já com as duas
+  chamadas (leitura completa e releitura da página 5).
+- Projeção: 100 tabelas por mês custam de **R$ 10,03 a R$ 14,00** de IA.
+
+**Versões anteriores, só a leitura completa, sem a releitura:**
 
 | Data | Chamada | Tokens de entrada | Tokens de saída | Tempo | Custo |
 |---|---|---|---|---|---|
@@ -141,13 +182,9 @@ Todas são de uma leitura completa, sem a releitura da página escaneada:
 | 19/12 | Webhook n8n → API (1.3.0) | 3.126 | 5.955 | 17,9 s | R$ 0,0870 |
 
 - Faixa medida: **13,7 a 23,9 s** e **R$ 0,087 a R$ 0,147** por leitura completa.
-- A partir da versão 1.4.0, toda página escaneada é relida sozinha (no exemplo, só a
-  página 5): é uma chamada a mais por tabela, com tempo e custo ainda não medidos em
-  produção.
 - Quase todo o custo vem dos tokens de saída, que incluem o raciocínio do modelo e
-  variam de uma execução para outra.
-- Projeção pela faixa medida: 100 tabelas por mês custam de **R$ 8,70 a R$ 14,70** de
-  IA, mais as releituras.
+  variam de uma execução para outra: com a releitura, a entrada subiu cerca de 1.200
+  tokens, mas o custo ficou na mesma faixa.
 - Infraestrutura da demonstração: Render no plano gratuito e n8n Cloud em período de
   teste. Em produção, os dois precisam de planos pagos (ver
   [O que falta para produção](#o-que-falta-para-produção-real-na-empresa)).
