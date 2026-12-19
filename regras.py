@@ -81,7 +81,33 @@ def brl(v: float) -> str:
     return "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+# Separadores com que o modelo às vezes cola a variação no fim da configuração.
+SEPARADORES_VARIACAO = (" · ", " - ", " – ", " — ", ",", ";", "/", ":")
+
+
+def limpar_configuracao(configuracao: Optional[str], variacao: str) -> str:
+    """Tira da configuração a variação repetida pelo modelo.
+
+    O modelo às vezes devolve configuracao = "Freijó" ou "Assento a 65 cm (balcão)
+    - Freijó" com variacao = "Freijó", o que geraria "Freijó · Freijó". A saída do
+    modelo varia entre chamadas, então a regra corrige sem depender do prompt.
+    """
+    config = (configuracao or "").strip()
+    alvo = norm(variacao)
+    if not config or not alvo:
+        return config
+    if norm(config) == alvo:
+        return ""
+    for sep in SEPARADORES_VARIACAO:
+        if sep.strip() and sep in config:
+            inicio, fim = config.rsplit(sep, 1)
+            if norm(fim) == alvo:
+                return inicio.strip()
+    return config
+
+
 def compor_variacao(configuracao: Optional[str], variacao: str) -> str:
+    configuracao = limpar_configuracao(configuracao, variacao)
     partes = [p for p in (configuracao, variacao) if p and norm(p) not in ("unica", "única")]
     return " · ".join(partes)
 

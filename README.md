@@ -363,6 +363,26 @@ tentativa) devolveu 98 linhas em vez de 105. A IA pulou a página 5 inteira
      log. Tokens e custo da releitura somam no total.
    - **Se a releitura falhar ou vier vazia:** o alerta ALTA continua.
 
+### Variação repetida no nome ("Freijó · Freijó")
+
+**Sintoma:** em 19/12/2026, o `avaliar.py` na saída do webhook (v1.3.0) deu 80 de 105
+com **0 preços errados**: 25 linhas "faltando" e 25 "a mais", todas pares do mesmo
+item. Nas páginas 4 e 5, o modelo repetiu a variação no campo `configuracao`, e o nome
+saiu como "Freijó · Freijó" ou "Assento a 65 cm (balcão) - Freijó · Freijó" (gabarito:
+"Assento a 65 cm (balcão) · Freijó").
+
+**Solução:**
+1. **Regra** (`regras.limpar_configuracao`): se a configuração for igual à variação,
+   ou terminar com ela depois de um separador (" - ", " · ", ","...), a repetição sai
+   da configuração. Conferida nos 25 nomes reais dessa saída: os 25 ficam iguais ao
+   gabarito.
+2. **Prompt e schema:** deixam explícito que `configuracao` é só a configuração do
+   item (2 lugares, com braços, assento a 65 cm) e nunca repete acabamento, madeira,
+   tecido ou grade. Como a saída do modelo varia entre chamadas, a regra é a garantia
+   e o prompt só reduz a frequência.
+3. **Diagnóstico:** o `avaliar.py` agora mostra "divergência de nome" (mesmo código,
+   vigência e preço, nome diferente) separada de "faltando" e "a mais".
+
 ### Gemini sobrecarregado (503 UNAVAILABLE)
 
 **Sintoma:** em 19/12/2026, duas chamadas seguidas pelo webhook falharam com

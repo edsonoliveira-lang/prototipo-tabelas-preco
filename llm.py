@@ -76,6 +76,12 @@ Regras:
 6. Seções de "correções", "errata" ou avisos vão em "correcoes", uma entrada por
    aviso, com o texto original.
 7. Não invente itens. Se algo estiver ilegível, use preco_texto = "ILEGÍVEL".
+8. "configuracao" é só a configuração do item (2 lugares, com braços, assento a
+   65 cm). Ela NUNCA repete acabamento, madeira, tecido ou grade: esses vão em
+   "variacao" de cada preço. Exemplo: banqueta com assento a 65 cm em Freijó tem
+   configuracao "Assento a 65 cm (balcão)" e variacao "Freijó" (e não
+   "Assento a 65 cm (balcão) - Freijó"). Itens de lista sem configuração têm
+   configuracao null.
 """
 
 # Releitura de uma página escaneada que veio sem itens na leitura completa.

@@ -5,6 +5,11 @@ Uso:
 
 Na operação real, toda planilha aprovada na revisão vira gabarito. Assim dá para
 medir a taxa de acerto por fornecedor ao trocar de modelo ou de prompt.
+
+Uma linha do gabarito que não aparece na saída, quando existe na saída uma linha
+"a mais" com o mesmo código, a mesma vigência e o mesmo preço, é mostrada como
+DIVERGÊNCIA DE NOME (o preço foi lido certo, só o nome da variação mudou), e não
+como linha faltando.
 """
 import sys
 
@@ -20,31 +25,57 @@ def carregar(caminho):
     return df.set_index("chave")
 
 
-def main(gab_path, out_path):
+def igual(a, b):
+    return (pd.isna(a) and pd.isna(b)) or (not pd.isna(a) and not pd.isna(b) and abs(a - b) < 0.005)
+
+
+def comparar(gab_path, out_path) -> dict:
     gab, out = carregar(gab_path), carregar(out_path)
     comuns = gab.index.intersection(out.index)
-    faltando = gab.index.difference(out.index)
-    sobrando = out.index.difference(gab.index)
-
-    def igual(a, b):
-        return (pd.isna(a) and pd.isna(b)) or (not pd.isna(a) and not pd.isna(b) and abs(a - b) < 0.005)
+    faltando = list(gab.index.difference(out.index))
+    sobrando = list(out.index.difference(gab.index))
 
     errados = [k for k in comuns if not igual(gab.at[k, "Preço (R$)"], out.at[k, "Preço (R$)"])]
-    certos = len(comuns) - len(errados)
     erros_pegos = [k for k in errados if out.at[k, "Revisar"] == "SIM"]
 
-    print(f"Linhas no gabarito:            {len(gab)}")
-    print(f"Preços corretos:               {certos} ({certos / len(gab):.1%})")
-    print(f"Preços errados:                {len(errados)} (destes, {len(erros_pegos)} foram para revisão)")
-    print(f"Linhas faltando:               {len(faltando)}")
-    print(f"Linhas a mais (não esperadas): {len(sobrando)}")
-    print(f"Enviadas para revisão humana:  {(out['Revisar'] == 'SIM').sum()}")
-    for k in errados:
-        marca = "revisão" if k in erros_pegos else "PASSOU SEM REVISÃO"
+    # Pares faltando / a mais do mesmo item: mesmo código, vigência e preço.
+    divergencias = []
+    for k in list(faltando):
+        par = next((s for s in sobrando if s[0] == k[0] and s[2] == k[2]
+                    and igual(gab.at[k, "Preço (R$)"], out.at[s, "Preço (R$)"])), None)
+        if par is not None:
+            divergencias.append((k, par))
+            faltando.remove(k)
+            sobrando.remove(par)
+
+    return {
+        "gab": gab, "out": out, "linhas_gabarito": len(gab),
+        "certos": len(comuns) - len(errados), "errados": errados, "erros_pegos": erros_pegos,
+        "faltando": faltando, "sobrando": sobrando, "divergencias_de_nome": divergencias,
+        "revisao": int((out["Revisar"] == "SIM").sum()),
+    }
+
+
+def main(gab_path, out_path):
+    r = comparar(gab_path, out_path)
+    gab, out, total = r["gab"], r["out"], r["linhas_gabarito"]
+
+    print(f"Linhas no gabarito:            {total}")
+    print(f"Preços corretos:               {r['certos']} ({r['certos'] / total:.1%})")
+    print(f"Preços errados:                {len(r['errados'])} (destes, {len(r['erros_pegos'])} foram para revisão)")
+    print(f"Divergências de nome:          {len(r['divergencias_de_nome'])} (preço certo, nome da variação diferente)")
+    print(f"Linhas faltando:               {len(r['faltando'])}")
+    print(f"Linhas a mais (não esperadas): {len(r['sobrando'])}")
+    print(f"Enviadas para revisão humana:  {r['revisao']}")
+    for k in r["errados"]:
+        marca = "revisão" if k in r["erros_pegos"] else "PASSOU SEM REVISÃO"
         print(f"  ERRO {k[0]} {k[1]}: esperado {gab.at[k, 'Preço (R$)']}, lido {out.at[k, 'Preço (R$)']} [{marca}]")
-    for k in faltando:
+    for k, s in r["divergencias_de_nome"]:
+        print(f"  DIVERGÊNCIA DE NOME {k[0]} {k[2]}: esperado '{gab.at[k, 'Variação']}', "
+              f"lido '{out.at[s, 'Variação']}'")
+    for k in r["faltando"]:
         print(f"  FALTANDO {k[0]} {k[1]} {k[2]}")
-    for k in sobrando:
+    for k in r["sobrando"]:
         print(f"  A MAIS {k[0]} {k[1]} {k[2]}")
 
 

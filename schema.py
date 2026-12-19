@@ -41,8 +41,10 @@ class Item(BaseModel):
     )
     configuracao: Optional[str] = Field(
         default=None,
-        description="Configuração do item, se houver: '2 lugares', 'Com braços', "
-        "'Módulo de canto', 'Assento a 65 cm (balcão)'. Null se não houver.",
+        description="Só a configuração do item, se houver: '2 lugares', 'Com braços', "
+        "'Módulo de canto', 'Assento a 65 cm (balcão)'. NUNCA repete acabamento, "
+        "madeira, tecido ou grade: esses vão em 'variacao' de cada preço. Itens de "
+        "lista sem configuração têm configuracao null.",
     )
     medidas: Optional[str] = Field(default=None, description="Medidas como impressas.")
     precos: list[Preco]
