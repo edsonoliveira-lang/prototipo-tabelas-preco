@@ -166,3 +166,54 @@ def test_gmail_escolhe_o_primeiro_anexo_pdf():
     for item, i in ((so_imagem, 1), (sem_anexo, 2)):
         assert item["json"]["tem_pdf"] is False and item["json"]["motivo"] == "e-mail sem PDF"
         assert "binary" not in item and item["pairedItem"] == i
+
+
+# ------------------------------------------- motivo da falha repassado pelos fluxos
+MENSAGEM = ("O serviço de IA do Google está sobrecarregado no momento e não conseguiu ler a "
+            "tabela. Reenvie a tabela em alguns minutos.")
+
+
+def expressao_motivo(texto):
+    """Extrai a expressão do motivo (a IIFE que procura o campo "detail" da API)."""
+    inicio = texto.index("(() => { const achar")
+    fim = texto.index("})()", inicio) + len("})()")
+    return texto[inicio:fim]
+
+
+def avaliar_motivo(expressao, item_json):
+    script = f"const $json = {json.dumps(item_json)};\nconsole.log(JSON.stringify({expressao}));"
+    r = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_motivo_igual_nos_dois_fluxos_e_sem_fechar_a_expressao_antes_da_hora():
+    _, nos = nos_gmail()
+    gmail = expressao_motivo(nos["Avisar falha"]["parameters"]["message"])
+    webhook = carregar(PASTA / "fluxo_demo_webhook.json")
+    erro = next(n for n in webhook["nodes"] if n["name"] == "Responder com erro")
+    assert expressao_motivo(erro["parameters"]["responseBody"]) == gmail
+    assert "}}" not in gmail   # fecharia o {{ }} do n8n no meio da expressão
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js não instalado")
+@pytest.mark.parametrize("item", [
+    # formatos em que o n8n entrega o erro do HTTP Request
+    {"error": {"message": "502 - " + json.dumps(json.dumps({"detail": MENSAGEM}, ensure_ascii=False),
+                                                 ensure_ascii=False)}},
+    {"error": {"message": "Bad gateway", "description": json.dumps({"detail": MENSAGEM}, ensure_ascii=False)}},
+    {"error": {"message": "502 - {\"detail\":\"" + MENSAGEM + "\"}"}},
+    {"error": {"cause": {"body": {"detail": MENSAGEM}}}},
+], ids=["mensagem-com-json-escapado", "descricao-json", "mensagem-json", "objeto"])
+def test_motivo_extrai_o_detail_da_api(item):
+    _, nos = nos_gmail()
+    expressao = expressao_motivo(nos["Avisar falha"]["parameters"]["message"])
+    assert avaliar_motivo(expressao, item) == MENSAGEM
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js não instalado")
+def test_motivo_sem_detail_usa_a_mensagem_do_erro():
+    _, nos = nos_gmail()
+    expressao = expressao_motivo(nos["Avisar falha"]["parameters"]["message"])
+    assert avaliar_motivo(expressao, {"error": {"message": "timeout of 180000ms exceeded"}}) \
+        == "timeout of 180000ms exceeded"

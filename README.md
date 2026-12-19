@@ -45,7 +45,7 @@ regras decidem (de forma auditável) e a pessoa confere só as exceções.
 | Fluxo do Gmail (`n8n/fluxo_producao_gmail.json`) | n8n Cloud | Operação: e-mail do fornecedor até a planilha na caixa do revisor |
 | Fluxo de webhook (`n8n/fluxo_demo_webhook.json`) | n8n Cloud | Demonstração: POST com o PDF e resposta com o .xlsx |
 | API do extrator (`api.py`) | Render, plano gratuito, Docker | Leitura, regras e planilha; protegida por token |
-| IA | Google Gemini (`gemini-3.5-flash-lite`) | Transcrição do PDF, inclusive páginas escaneadas |
+| IA | Google Gemini (`gemini-3.5-flash-lite`; reserva `gemini-3.5-flash` em sobrecarga) | Transcrição do PDF, inclusive páginas escaneadas |
 | Testes | GitHub Actions | `pytest` a cada push e pull request |
 
 ### Como funciona a extração
@@ -121,14 +121,19 @@ cotação de R$ 5,50):
 - Infraestrutura da demonstração: Render no plano gratuito e n8n Cloud em período de
   teste. Em produção, os dois precisam de planos pagos (ver
   [O que falta para produção](#o-que-falta-para-produção-real-na-empresa)).
-- Cada leitura registra tokens e custo na aba Resumo, na resposta da API e no log.
-  Os preços do modelo são ajustáveis por `PRECO_ENTRADA_USD_1M`,
-  `PRECO_SAIDA_USD_1M` e `COTACAO_USD_BRL`.
+- Cada leitura registra o modelo usado, o número de tentativas, os tokens e o custo
+  na aba Resumo, na resposta da API e no log. Os preços são ajustáveis por
+  `PRECO_ENTRADA_USD_1M`, `PRECO_SAIDA_USD_1M` (modelo principal),
+  `PRECO_ENTRADA_RESERVA_USD_1M`, `PRECO_SAIDA_RESERVA_USD_1M` (modelo reserva) e
+  `COTACAO_USD_BRL`.
+- **Modelo reserva:** quando o Gemini está sobrecarregado, a leitura pode sair pelo
+  `gemini-3.5-flash` (US$ 1,50 de entrada e US$ 9,00 de saída por milhão de tokens),
+  cerca de 3,6 vezes mais caro: pelos tokens medidos acima, de R$ 0,32 a R$ 0,47 por
+  tabela. O custo de cada leitura é calculado com o preço do modelo que de fato
+  respondeu (ver [Gemini sobrecarregado](#gemini-sobrecarregado-503-unavailable)).
 
-O modelo é configurável por `GEMINI_MODEL`. Para comparar o acerto, dá para usar o
-`gemini-3.5-flash` (US$ 1,50 de entrada e US$ 9,00 de saída por milhão de tokens),
-ajustando também os preços acima. Para usar outro provedor (Claude, GPT, modelo
-local), basta reescrever `llm.py`.
+O modelo é configurável por `GEMINI_MODEL`, e o reserva por `GEMINI_MODEL_RESERVA`.
+Para usar outro provedor (Claude, GPT, modelo local), basta reescrever `llm.py`.
 
 ## API publicada
 
@@ -136,7 +141,7 @@ Base: `https://extrator-tabelas-preco.onrender.com`
 
 | Endpoint | Autenticação | Resposta |
 |---|---|---|
-| `GET /saude` | Nenhuma | Status, versão, commit publicado, modo e modelo de IA |
+| `GET /saude` | Nenhuma | Status, versão, commit publicado, modo, modelo de IA e modelo reserva |
 | `POST /extrair` (multipart, campo `arquivo`) | `Authorization: Bearer <API_TOKEN>` | Resumo em JSON e a planilha em `planilha_base64` |
 
 ```bash
@@ -154,6 +159,9 @@ Regras de proteção:
 - **Uma extração por vez**, para controlar o custo: uma segunda chamada durante uma
   extração recebe 429 com `Retry-After: 30`.
 - PDF de até 20 MB; arquivo que não é PDF recebe 415.
+- Gemini sobrecarregado (503 ou 429): até 3 tentativas no modelo principal e uma no
+  reserva; se todas falharem, 502 com a mensagem pronta para o revisor no campo
+  `detail`.
 - A leitura roda fora do laço de eventos, então o `/saude` continua respondendo
   durante extrações longas.
 - No plano gratuito do Render, o serviço dorme após 15 minutos sem uso e a primeira
@@ -191,9 +199,10 @@ Variáveis de ambiente (modelo em `.env.example`; o `.env` nunca vai para o git)
 |---|---|
 | `GEMINI_API_KEY` | Chave da IA |
 | `GEMINI_MODEL` | Modelo (padrão `gemini-3.5-flash-lite`) |
+| `GEMINI_MODEL_RESERVA` | Modelo chamado uma vez se o principal seguir sobrecarregado (padrão `gemini-3.5-flash`) |
 | `API_TOKEN` | Token exigido em `/extrair`; obrigatório com IA ligada |
 | `MODO_MOCK` | `1` usa a leitura gravada, sem IA |
-| `PRECO_ENTRADA_USD_1M`, `PRECO_SAIDA_USD_1M`, `COTACAO_USD_BRL` | Cálculo de custo |
+| `PRECO_ENTRADA_USD_1M`, `PRECO_SAIDA_USD_1M`, `PRECO_ENTRADA_RESERVA_USD_1M`, `PRECO_SAIDA_RESERVA_USD_1M`, `COTACAO_USD_BRL` | Cálculo de custo (modelo principal, reserva e cotação) |
 
 ## Publicação
 
@@ -223,8 +232,9 @@ Credenciais usadas (tipo **Header Auth**, com Name `Authorization`):
 
 **Receber PDF** (Webhook com Header Auth) → **Extrair preços (API)** → **Planilha em
 arquivo** → **Responder com a planilha** (.xlsx). O resumo vem nos cabeçalhos
-`X-Linhas`, `X-Aprovadas`, `X-Revisar`, `X-Revisar-Alta`, `X-Custo-BRL` e
-`X-Segundos`. Se a API falhar, a resposta é 424 com o motivo em JSON.
+`X-Linhas`, `X-Aprovadas`, `X-Revisar`, `X-Revisar-Alta`, `X-Custo-BRL`,
+`X-Segundos`, `X-Modelo-Usado` e `X-Tentativas`. Se a API falhar, a resposta é 424
+com o motivo em JSON (campo `detalhe`).
 
 ```bash
 curl -s https://extrator-tabelas-preco.onrender.com/saude      # acorda a API antes
@@ -288,7 +298,7 @@ anexo. Há dois avisos diferentes:
 | Situação | Assunto do aviso | Orientação |
 |---|---|---|
 | E-mail sem anexo em PDF | `[SEM PDF] Tabela de preços não recebida: <assunto>` | Pedir a tabela em PDF ao fornecedor |
-| A API falhou após 3 tentativas | `[FALHA] Tabela de preços não processada: <assunto>` | Conferir o serviço em `/saude` e processar manualmente |
+| A API falhou após 3 tentativas | `[FALHA] Tabela de preços não processada: <assunto>` | Ler o motivo no aviso. Gemini sobrecarregado: reenviar em alguns minutos. Outros casos: conferir o serviço em `/saude` e processar manualmente |
 
 ### Proteção contra reprocessamento
 
@@ -316,6 +326,35 @@ isso:
 `tabelas-processadas` e selecione-o no nó **Marcar como processado**. O Gmail aplica
 marcadores pelo ID, que é diferente em cada conta, por isso ele não vem preenchido no
 JSON.
+
+### Gemini sobrecarregado (503 UNAVAILABLE)
+
+**Sintoma:** em 19/12/2026, duas chamadas seguidas pelo webhook falharam com
+`503 UNAVAILABLE` ("This model is currently experiencing high demand"). O token e o
+fluxo estavam certos: a falha era só do lado do Google.
+
+**Solução:** o `llm.py` trata a sobrecarga como passageira:
+
+1. Até 3 tentativas no modelo principal (`GEMINI_MODEL`), com espera de 2 s e 5 s
+   entre elas, quando o Gemini devolve 503 ou 429.
+2. Se continuar sobrecarregado, espera 10 s e chama uma única vez o modelo reserva
+   (`GEMINI_MODEL_RESERVA`, padrão `gemini-3.5-flash`), com o custo calculado pelo
+   preço do reserva.
+3. Erros 400, 401, 403 e 404 não são repetidos: chave errada ou modelo inexistente não
+   se resolvem com o tempo.
+4. Se tudo falhar, a API responde 502 com a mensagem: *O serviço de IA do Google está
+   sobrecarregado no momento e não conseguiu ler a tabela, mesmo após novas
+   tentativas e com o modelo reserva. Reenvie a tabela em alguns minutos.* O aviso
+   `[FALHA]` do Gmail e o erro 424 do webhook repassam essa mensagem.
+
+O modelo usado e o número de tentativas aparecem na resposta da API
+(`modelo_usado`, `tentativas`), na aba Resumo, no log, no e-mail ao revisor e nos
+cabeçalhos do webhook. As esperas somam no máximo 17 s, dentro do timeout de 180 s
+dos fluxos. No webhook, a Cloudflare do n8n Cloud corta a espera em cerca de 100 s, e
+uma sobrecarga longa pode estourar esse limite; nesse caso, basta reenviar.
+
+Para reprocessar uma tabela que recebeu `[FALHA]` no fluxo do Gmail, remova o
+marcador `tabelas-processadas` do e-mail original e marque-o como não lido.
 
 ### Webhook: erro 502 virava página da Cloudflare
 

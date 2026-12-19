@@ -17,11 +17,18 @@ services:
         sync: false
       - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
+      # Chamado uma vez se o principal seguir sobrecarregado (503/429)
+      - key: GEMINI_MODEL_RESERVA
+        value: gemini-3.5-flash
       - key: MODO_MOCK
         value: "0"
       - key: PRECO_ENTRADA_USD_1M
         value: "0.30"
       - key: PRECO_SAIDA_USD_1M
         value: "2.50"
+      - key: PRECO_ENTRADA_RESERVA_USD_1M
+        value: "1.50"
+      - key: PRECO_SAIDA_RESERVA_USD_1M
+        value: "9.00"
       - key: COTACAO_USD_BRL
         value: "5.50"

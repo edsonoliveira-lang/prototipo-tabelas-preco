@@ -36,8 +36,26 @@ def test_extrair_pdf(monkeypatch):
     assert r.status_code == 200
     j = r.json()
     assert (j["linhas"], j["revisar"]) == (105, 9)
+    assert j["modelo_usado"] == "nenhum (leitura gravada)" and j["tentativas"] == 0
     wb = load_workbook(io.BytesIO(base64.b64decode(j["planilha_base64"])))
     assert wb.sheetnames[:2] == ["Preços", "Revisão"]
+    resumo = {linha[0]: linha[1] for linha in wb["Resumo"].iter_rows(values_only=True)}
+    assert resumo["Modelo usado"] == "nenhum (leitura gravada)"
+    assert resumo["Tentativas na IA"] == 0
+
+
+def test_gemini_sobrecarregado_devolve_mensagem_clara(monkeypatch):
+    import api
+    import llm
+
+    def falha(*_a, **_k):
+        raise llm.ErroIASobrecarregada(llm.MENSAGEM_SOBRECARGA)
+
+    monkeypatch.setattr(api, "processar", falha)
+    r = enviar(cliente(monkeypatch, token="segredo", mock=False), {"Authorization": "Bearer segredo"})
+    assert r.status_code == 502
+    assert r.json()["detail"] == llm.MENSAGEM_SOBRECARGA
+    assert "sobrecarregado" in r.json()["detail"]
 
 
 def test_recusa_arquivo_que_nao_e_pdf(monkeypatch):
@@ -80,6 +98,7 @@ def test_saude_informa_versao_e_modelo(monkeypatch):
     j = cliente(monkeypatch, mock=False).get("/saude").json()
     assert j["status"] == "ok" and j["versao"] == api.VERSAO
     assert j["modo"] == "ia" and j["modelo"] == api.MODELO_PADRAO
+    assert j["modelo_reserva"] == api.MODELO_RESERVA
 
 
 # "with TestClient(...)" executa a inicialização da API (lifespan).

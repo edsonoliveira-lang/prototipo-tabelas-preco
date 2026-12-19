@@ -4,7 +4,9 @@ O PDF inteiro é enviado ao modelo, que lê tanto páginas com texto quanto
 páginas escaneadas (imagem). A resposta é forçada no formato do schema.py.
 Trocar de provedor (Claude, GPT, modelo local) exige mudar só este arquivo.
 """
+import logging
 import os
+import time
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -16,17 +18,42 @@ from schema import Extracao
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 MODELO_PADRAO = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+# Usado uma única vez quando o modelo principal continua sobrecarregado depois
+# das novas tentativas.
+MODELO_RESERVA = os.getenv("GEMINI_MODEL_RESERVA", "gemini-3.5-flash")
 
-# Preço por 1 milhão de tokens em US$ (gemini-3.5-flash-lite: 0,30 de entrada e
-# 2,50 de saída, tabela do Google AI Studio em dez/2026). Ajuste por variável de
-# ambiente se o modelo ou o preço mudar.
+# Preço por 1 milhão de tokens em US$ (tabela do Google AI Studio em dez/2026):
+# gemini-3.5-flash-lite 0,30 de entrada e 2,50 de saída; gemini-3.5-flash 1,50 e
+# 9,00. Ajuste por variável de ambiente se o modelo ou o preço mudar.
 PRECO_ENTRADA_USD = float(os.getenv("PRECO_ENTRADA_USD_1M", "0.30"))
 PRECO_SAIDA_USD = float(os.getenv("PRECO_SAIDA_USD_1M", "2.50"))
+PRECO_ENTRADA_RESERVA_USD = float(os.getenv("PRECO_ENTRADA_RESERVA_USD_1M", "1.50"))
+PRECO_SAIDA_RESERVA_USD = float(os.getenv("PRECO_SAIDA_RESERVA_USD_1M", "9.00"))
 COTACAO_USD_BRL = float(os.getenv("COTACAO_USD_BRL", "5.50"))
+
+# Sobrecarga do Google (503 UNAVAILABLE) e limite de requisições (429) passam
+# sozinhos: vale tentar de novo. Erros 400, 401, 403 e 404 não mudam com o tempo.
+CODIGOS_TRANSITORIOS = {429, 503}
+# Espera antes da 2ª e da 3ª tentativa no modelo principal e antes do reserva.
+ESPERAS_S = (2, 5, 10)
+TENTATIVAS_PRINCIPAL = 3
+dormir = time.sleep  # substituído nos testes, para não esperar de verdade
+
+MENSAGEM_SOBRECARGA = (
+    "O serviço de IA do Google está sobrecarregado no momento e não conseguiu ler a "
+    "tabela, mesmo após novas tentativas e com o modelo reserva. Reenvie a tabela em "
+    "alguns minutos."
+)
+
+log = logging.getLogger("extrator")
 
 
 class ErroIA(RuntimeError):
     """Falha de configuração ou de chamada à IA, com mensagem pronta para o usuário."""
+
+
+class ErroIASobrecarregada(ErroIA):
+    """O Gemini continuou sobrecarregado em todas as tentativas e no modelo reserva."""
 
 
 PROMPT = """Você é um assistente que transcreve tabelas de preço de fornecedores de móveis.
@@ -52,15 +79,77 @@ Regras:
 """
 
 
-def calcular_custo(tokens_entrada: int, tokens_saida: int) -> dict:
-    usd = tokens_entrada / 1e6 * PRECO_ENTRADA_USD + tokens_saida / 1e6 * PRECO_SAIDA_USD
+def calcular_custo(tokens_entrada: int, tokens_saida: int, reserva: bool = False) -> dict:
+    preco_entrada = PRECO_ENTRADA_RESERVA_USD if reserva else PRECO_ENTRADA_USD
+    preco_saida = PRECO_SAIDA_RESERVA_USD if reserva else PRECO_SAIDA_USD
+    usd = tokens_entrada / 1e6 * preco_entrada + tokens_saida / 1e6 * preco_saida
     return {"custo_usd": round(usd, 5), "custo_brl": round(usd * COTACAO_USD_BRL, 4)}
 
 
-def extrair_com_ia(caminho_pdf: str, modelo: str = MODELO_PADRAO) -> tuple[Extracao, dict]:
-    """Retorna a transcrição e o uso (tokens e custo) da chamada."""
+def _chamar(cliente, modelo: str, pdf_bytes: bytes):
+    from google.genai import types
+
+    return cliente.models.generate_content(
+        model=modelo,
+        contents=[
+            types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
+            PROMPT,
+        ],
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=Extracao,
+            temperature=0,
+        ),
+    )
+
+
+def _erro_definitivo(erro, modelo: str, variavel: str) -> Exception:
+    """Converte um erro não transitório da API do Gemini em mensagem clara."""
+    if erro.code == 404:
+        return ErroIA(
+            f"O modelo '{modelo}' não está disponível para esta chave da API. "
+            f"Ajuste {variavel} no arquivo .env (por exemplo, gemini-3.5-flash-lite)."
+        )
+    if erro.code in (401, 403):
+        return ErroIA(f"O Gemini recusou a chave da API (erro {erro.code}). Confira GEMINI_API_KEY.")
+    return erro
+
+
+def _gerar_com_novas_tentativas(cliente, pdf_bytes: bytes, modelo: str, reserva: str):
+    """Chama o modelo principal até TENTATIVAS_PRINCIPAL vezes e, se ele seguir
+    sobrecarregado, o reserva uma vez. Devolve (resposta, modelo_usado, tentativas)."""
+    from google.genai import errors
+
+    plano = [(modelo, "GEMINI_MODEL")] * TENTATIVAS_PRINCIPAL
+    if reserva and reserva != modelo:
+        plano.append((reserva, "GEMINI_MODEL_RESERVA"))
+
+    for tentativa, (modelo_atual, variavel) in enumerate(plano, 1):
+        if tentativa > 1:
+            dormir(ESPERAS_S[min(tentativa - 2, len(ESPERAS_S) - 1)])
+        try:
+            resposta = _chamar(cliente, modelo_atual, pdf_bytes)
+        except errors.APIError as erro:
+            if erro.code not in CODIGOS_TRANSITORIOS:
+                definitivo = _erro_definitivo(erro, modelo_atual, variavel)
+                if definitivo is erro:
+                    raise
+                raise definitivo from erro
+            log.warning("gemini indisponivel modelo=%s tentativa=%s/%s codigo=%s",
+                        modelo_atual, tentativa, len(plano), erro.code)
+            ultimo = erro
+            continue
+        if tentativa > 1:
+            log.info("gemini respondeu modelo=%s tentativa=%s", modelo_atual, tentativa)
+        return resposta, modelo_atual, tentativa
+
+    raise ErroIASobrecarregada(MENSAGEM_SOBRECARGA) from ultimo
+
+
+def extrair_com_ia(caminho_pdf: str, modelo: str = MODELO_PADRAO,
+                   reserva: str = MODELO_RESERVA) -> tuple[Extracao, dict]:
+    """Retorna a transcrição e o uso (modelo, tentativas, tokens e custo) da chamada."""
     from google import genai
-    from google.genai import errors, types
 
     if not os.getenv("GEMINI_API_KEY") and not os.getenv("GOOGLE_API_KEY"):
         raise ErroIA("Defina GEMINI_API_KEY no arquivo .env (veja o .env.example).")
@@ -69,26 +158,8 @@ def extrair_com_ia(caminho_pdf: str, modelo: str = MODELO_PADRAO) -> tuple[Extra
         pdf_bytes = f.read()
 
     cliente = genai.Client()
-    try:
-        resposta = cliente.models.generate_content(
-            model=modelo,
-            contents=[
-                types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
-                PROMPT,
-            ],
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=Extracao,
-                temperature=0,
-            ),
-        )
-    except errors.ClientError as erro:
-        if erro.code == 404:
-            raise ErroIA(
-                f"O modelo '{modelo}' não está disponível para esta chave da API. "
-                "Ajuste GEMINI_MODEL no arquivo .env (por exemplo, gemini-3.5-flash-lite)."
-            ) from erro
-        raise
+    resposta, modelo_usado, tentativas = _gerar_com_novas_tentativas(
+        cliente, pdf_bytes, modelo, reserva)
 
     # Validação local do JSON: se o modelo fugir do formato, o erro aparece aqui.
     extracao = Extracao.model_validate_json(resposta.text)
@@ -97,6 +168,7 @@ def extrair_com_ia(caminho_pdf: str, modelo: str = MODELO_PADRAO) -> tuple[Extra
     entrada = um.prompt_token_count or 0
     # Tokens de "raciocínio" do modelo são cobrados como saída.
     saida = (um.candidates_token_count or 0) + (getattr(um, "thoughts_token_count", 0) or 0)
-    uso = {"modelo": modelo, "tokens_entrada": entrada, "tokens_saida": saida,
-           **calcular_custo(entrada, saida)}
+    uso = {"modelo": modelo_usado, "modelo_usado": modelo_usado, "tentativas": tentativas,
+           "tokens_entrada": entrada, "tokens_saida": saida,
+           **calcular_custo(entrada, saida, reserva=modelo_usado != modelo)}
     return extracao, uso

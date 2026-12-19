@@ -98,6 +98,8 @@ def exportar(caminho, ext: Extracao, linhas, sem_par, cob, meta):
         ("Vigência a partir de", cab.vigencia_inicio),
         ("Arquivo", meta["arquivo"]),
         ("Modo de leitura", meta["modo"]),
+        ("Modelo usado", meta["uso"].get("modelo_usado", "")),
+        ("Tentativas na IA", meta["uso"].get("tentativas", 0)),
         ("Tempo de processamento (s)", round(meta["segundos"], 1)),
         ("Tokens de entrada / saída", f'{meta["uso"].get("tokens_entrada", 0)} / {meta["uso"].get("tokens_saida", 0)}'),
         ("Custo estimado da leitura (US$)", meta["uso"].get("custo_usd", 0)),
@@ -146,13 +148,14 @@ def processar(caminho_pdf: str, saida: str, mock: str | None = None,
 
     if mock:
         ext = Extracao.model_validate_json(Path(mock).read_text(encoding="utf-8"))
-        uso = {"modelo": "nenhum (leitura gravada)", "tokens_entrada": 0, "tokens_saida": 0,
+        uso = {"modelo": "nenhum (leitura gravada)", "modelo_usado": "nenhum (leitura gravada)",
+               "tentativas": 0, "tokens_entrada": 0, "tokens_saida": 0,
                "custo_usd": 0.0, "custo_brl": 0.0}
         modo = f"leitura gravada ({Path(mock).name})"
     else:
         from llm import extrair_com_ia
         ext, uso = extrair_com_ia(caminho_pdf)
-        modo = f"IA: {uso['modelo']}"
+        modo = f"IA: {uso['modelo_usado']}"
 
     if salvar_json:
         Path(salvar_json).write_text(ext.model_dump_json(indent=2), encoding="utf-8")
@@ -181,7 +184,8 @@ def processar(caminho_pdf: str, saida: str, mock: str | None = None,
         "correcoes_sem_item": sem_par,
         "segundos": round(meta["segundos"], 1),
         "modo": modo,
-        **{k: uso[k] for k in ("tokens_entrada", "tokens_saida", "custo_usd", "custo_brl")},
+        **{k: uso[k] for k in ("modelo_usado", "tentativas", "tokens_entrada", "tokens_saida",
+                               "custo_usd", "custo_brl")},
         "itens_revisao": [
             {"codigo": l.codigo, "produto": l.produto, "variacao": l.variacao, "preco": l.preco,
              "alertas": [f"[{n}] {m}" for n, m in l.alertas if n != "INFO"]}
@@ -205,6 +209,7 @@ def main():
         sys.exit(f"Erro: {erro}")
 
     print(f"{r['linhas']} linhas de preço | {r['revisar']} para revisão | {r['aprovadas']} aprovadas automaticamente")
+    print(f"Modelo: {r['modelo_usado']} | tentativas: {r['tentativas']}")
     print(f"Tempo: {r['segundos']} s | tokens {r['tokens_entrada']}/{r['tokens_saida']} | custo R$ {r['custo_brl']:.4f}")
     if r["codigos_faltando"]:
         print("ATENÇÃO: códigos faltando:", ", ".join(r["codigos_faltando"]), file=sys.stderr)

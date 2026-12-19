@@ -11,6 +11,7 @@ Endpoints:
 Variáveis de ambiente:
     GEMINI_API_KEY      chave da IA
     GEMINI_MODEL        modelo da IA (padrão em llm.py)
+    GEMINI_MODEL_RESERVA  modelo usado uma vez se o principal seguir sobrecarregado
     MODO_MOCK=1         usa a leitura gravada em fixtures/ (demonstração sem IA)
     API_TOKEN           token exigido no cabeçalho "Authorization: Bearer <token>".
                         Obrigatório quando MODO_MOCK != 1: sem ele, a API não
@@ -34,9 +35,9 @@ RAIZ = Path(__file__).resolve().parent
 load_dotenv(RAIZ / ".env")
 
 from extrair import processar  # noqa: E402
-from llm import MODELO_PADRAO  # noqa: E402
+from llm import MODELO_PADRAO, MODELO_RESERVA, ErroIA  # noqa: E402
 
-VERSAO = "1.1.0"
+VERSAO = "1.2.0"
 MOCK = RAIZ / "fixtures" / "leitura_manual_exemplo.json"
 LIMITE_MB = 20
 
@@ -58,8 +59,8 @@ async def ciclo_de_vida(_app: FastAPI):
     # falho e o log mostra o motivo.
     if not modo_mock() and not os.getenv("API_TOKEN"):
         raise RuntimeError("API_TOKEN não definido. Ele é obrigatório quando MODO_MOCK != 1.")
-    log.info("API iniciada: versao=%s modo=%s modelo=%s", VERSAO,
-             "mock" if modo_mock() else "ia", MODELO_PADRAO)
+    log.info("API iniciada: versao=%s modo=%s modelo=%s reserva=%s", VERSAO,
+             "mock" if modo_mock() else "ia", MODELO_PADRAO, MODELO_RESERVA)
     yield
 
 
@@ -85,6 +86,7 @@ def saude():
         "commit": (os.getenv("RENDER_GIT_COMMIT") or "local")[:7],
         "modo": "mock" if modo_mock() else "ia",
         "modelo": "nenhum (leitura gravada)" if modo_mock() else MODELO_PADRAO,
+        "modelo_reserva": "nenhum (leitura gravada)" if modo_mock() else MODELO_RESERVA,
         "extracao_em_andamento": TRAVA_EXTRACAO.locked(),
     }
 
@@ -113,6 +115,11 @@ async def extrair(arquivo: UploadFile = File(...), authorization: str | None = H
                 # /saude precisa continuar respondendo ao health check do Render.
                 resumo = await run_in_threadpool(
                     processar, str(pdf), str(xlsx), mock=str(MOCK) if modo_mock() else None)
+            except ErroIA as erro:
+                # Mensagem já pronta para o revisor (por exemplo, Gemini sobrecarregado).
+                # Continua 502: é o código que já atravessa o Render até o n8n.
+                log.error("falha da IA arquivo=%s motivo=%s", arquivo.filename, erro)
+                raise HTTPException(status_code=502, detail=str(erro)) from erro
             except Exception as erro:  # a falha vira resposta clara para o fluxo tratar
                 log.exception("falha ao processar %s", arquivo.filename)
                 raise HTTPException(status_code=502, detail=f"Falha na extração: {erro}") from erro
@@ -121,7 +128,9 @@ async def extrair(arquivo: UploadFile = File(...), authorization: str | None = H
         TRAVA_EXTRACAO.release()
 
     # Log estruturado: base para monitoramento de volume, revisão e custo.
-    log.info("extracao arquivo=%s linhas=%s revisar=%s custo_brl=%s segundos=%s",
-             arquivo.filename, resumo["linhas"], resumo["revisar"], resumo["custo_brl"], resumo["segundos"])
+    log.info("extracao arquivo=%s modelo_usado=%s tentativas=%s linhas=%s revisar=%s "
+             "custo_brl=%s segundos=%s", arquivo.filename, resumo["modelo_usado"],
+             resumo["tentativas"], resumo["linhas"], resumo["revisar"], resumo["custo_brl"],
+             resumo["segundos"])
 
     return {**resumo, "nome_planilha": f"{nome}_precos.xlsx", "planilha_base64": planilha}

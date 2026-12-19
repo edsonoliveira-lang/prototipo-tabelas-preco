@@ -107,6 +107,14 @@
               {
                 "name": "X-Segundos",
                 "value": "={{ $('Extrair preços (API)').item.json.segundos }}"
+              },
+              {
+                "name": "X-Modelo-Usado",
+                "value": "={{ $('Extrair preços (API)').item.json.modelo_usado }}"
+              },
+              {
+                "name": "X-Tentativas",
+                "value": "={{ $('Extrair preços (API)').item.json.tentativas }}"
               }
             ]
           }
@@ -124,7 +132,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ erro: 'Falha na extração da tabela', detalhe: $json.error?.message ?? $json.message ?? $json, dica: 'Envie um PDF no corpo multipart (campo arquivo). Se for a primeira chamada do dia, a API pode estar acordando: tente de novo em 1 minuto.' }) }}",
+        "responseBody": "={{ JSON.stringify({ erro: 'Falha na extração da tabela', detalhe: (() => { const achar = (v, n) => { if (n > 4 || v == null) return null; if (typeof v === 'object') { if (typeof v.detail === 'string') return v.detail; for (const k of ['description', 'message', 'body', 'cause', 'error']) { const d = achar(v[k], n + 1); if (d) return d; } return null; } if (typeof v !== 'string') return null; const i = v.indexOf('{'), j = v.lastIndexOf('}'), a = v.indexOf('\"'), b = v.lastIndexOf('\"'); for (const t of [v, i >= 0 ? v.slice(i, j + 1) : '', a >= 0 ? v.slice(a, b + 1) : '']) { try { const d = achar(JSON.parse(t), n + 1); if (d) return d; } catch (e) { } } return null; }; return achar($json, 0) ?? $json.error?.message ?? $json.message ?? JSON.stringify($json); })(), dica: 'Se o detalhe falar em sobrecarga do serviço de IA, reenvie o PDF em alguns minutos. Se for a primeira chamada do dia, a API pode estar acordando: tente de novo em 1 minuto. O PDF vai no corpo multipart (campo arquivo).' }) }}",
         "options": {
           "responseCode": 424
         }
