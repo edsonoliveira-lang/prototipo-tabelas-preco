@@ -37,7 +37,7 @@ load_dotenv(RAIZ / ".env")
 from extrair import processar  # noqa: E402
 from llm import MODELO_PADRAO, MODELO_RESERVA, ErroIA  # noqa: E402
 
-VERSAO = "1.3.0"
+VERSAO = "1.4.0"
 MOCK = RAIZ / "fixtures" / "leitura_manual_exemplo.json"
 LIMITE_MB = 20
 

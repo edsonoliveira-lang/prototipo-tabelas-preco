@@ -1,4 +1,4 @@
-"""Página escaneada pulada pela IA: alerta e releitura automática (sem rede)."""
+"""Página escaneada: releitura automática, itens pulados e alertas (sem rede)."""
 import io
 import sys
 from pathlib import Path
@@ -29,11 +29,26 @@ def leitura_sem_pagina_5() -> Extracao:
     return ext
 
 
-def so_pagina_5() -> Extracao:
+def leitura_sem_cal_01() -> Extracao:
+    """O que o webhook devolveu às 19h03 de 19/12: 103 linhas, só o CAL-01 pulado."""
     ext = leitura_completa()
-    ext.itens = [i.model_copy(update={"pagina": 1}) for i in ext.itens if i.pagina == 5]
+    ext.itens = [i for i in ext.itens if i.codigo != "CAL-01"]
+    return ext
+
+
+def so_pagina_5(*codigos) -> Extracao:
+    ext = leitura_completa()
+    ext.itens = [i.model_copy(update={"pagina": 1}) for i in ext.itens
+                 if i.pagina == 5 and (not codigos or i.codigo in codigos)]
     ext.correcoes = []
     return ext
+
+
+def alertas(r, codigo):
+    return [a for i in r["itens_revisao"] if i["codigo"] == codigo for a in i["alertas"]]
+
+
+DIVERGENCIA = "[ALTA] " + regras.ALERTA_DIVERGENCIA
 
 
 def uso(tokens_saida):
@@ -42,8 +57,9 @@ def uso(tokens_saida):
             "custo_usd": 0.01, "custo_brl": 0.055}
 
 
-def preparar(monkeypatch, releitura):
-    """Leitura principal sem a página 5; a releitura devolve o que o teste pedir."""
+def preparar(monkeypatch, releitura, principal=leitura_sem_pagina_5):
+    """Leitura principal (padrão: sem a página 5); a releitura devolve o que o
+    teste pedir."""
     chamadas = []
 
     def reler(caminho, pagina):
@@ -55,7 +71,7 @@ def preparar(monkeypatch, releitura):
             item.pagina = pagina
         return ext, uso(500)
 
-    monkeypatch.setattr(llm, "extrair_com_ia", lambda caminho: (leitura_sem_pagina_5(), uso(6000)))
+    monkeypatch.setattr(llm, "extrair_com_ia", lambda caminho: (principal(), uso(6000)))
     monkeypatch.setattr(llm, "reler_pagina", reler)
     return chamadas
 
@@ -84,8 +100,11 @@ def test_releitura_recupera_os_itens_e_o_total_volta_a_105(monkeypatch, tmp_path
     chamadas = preparar(monkeypatch, so_pagina_5)
     r, saida = processar(tmp_path)
     assert chamadas == [5]
-    assert r["linhas"] == 105 and r["revisar"] == 9 and r["revisar_alta"] == 1
+    assert r["linhas"] == 105 and r["revisar"] == 9
     assert r["paginas_sem_itens"] == [] and r["alertas_gerais"] == []
+    # os 7 preços vieram só da releitura: todos com alerta ALTA
+    assert r["itens_divergentes"] == ["CAL-01 (página 5)", "JUC-01 (página 5)"]
+    assert r["revisar_alta"] == 1 + 7
     assert r["releituras"] == 1 and r["paginas_relidas"] == [5]
     assert (r["tokens_entrada"], r["tokens_saida"]) == (2000, 6500)   # soma das duas chamadas
     assert r["custo_brl"] == pytest.approx(0.11)
@@ -112,11 +131,48 @@ def test_sem_itens_apos_releitura_mantem_alerta_alta(monkeypatch, tmp_path, rele
     assert resumo["Páginas escaneadas sem itens extraídos"] == "ALTA: página 5 escaneada sem itens extraídos"
 
 
-def test_leitura_completa_nao_rele(monkeypatch, tmp_path):
-    chamadas = preparar(monkeypatch, so_pagina_5)
-    monkeypatch.setattr(llm, "extrair_com_ia", lambda caminho: (leitura_completa(), uso(6000)))
+def test_pagina_escaneada_e_sempre_relida_e_leituras_iguais_nao_alertam(monkeypatch, tmp_path):
+    chamadas = preparar(monkeypatch, so_pagina_5, principal=leitura_completa)
+    r, saida = processar(tmp_path)
+    assert chamadas == [5] and r["releituras"] == 1
+    assert r["linhas"] == 105 and r["revisar"] == 9 and r["revisar_alta"] == 1
+    assert r["itens_divergentes"] == []
+    assert resumo_da_planilha(saida)["Itens lidos em só uma das leituras"] == "nenhum"
+
+
+def test_cal_01_pulado_na_pagina_escaneada_e_recuperado_com_alerta(monkeypatch, tmp_path):
+    # Caso real: a página 5 veio com o JUC-01, mas sem o CAL-01. A página tinha
+    # itens, então o alerta de página vazia não disparava e nada avisava.
+    chamadas = preparar(monkeypatch, so_pagina_5, principal=leitura_sem_cal_01)
+    r, saida = processar(tmp_path)
+    assert chamadas == [5]
+    assert r["linhas"] == 105
+    assert r["itens_divergentes"] == ["CAL-01 (página 5)"]
+    assert DIVERGENCIA in alertas(r, "CAL-01") and DIVERGENCIA not in alertas(r, "JUC-01")
+    assert r["revisar_alta"] == 1 + 2   # as duas linhas do CAL-01
+    assert resumo_da_planilha(saida)["Itens lidos em só uma das leituras"] == \
+        "ALTA: CAL-01 (página 5)"
+
+
+def test_item_que_so_a_primeira_leitura_trouxe_fica_e_ganha_alerta(monkeypatch, tmp_path):
+    chamadas = preparar(monkeypatch, lambda: so_pagina_5("CAL-01"), principal=leitura_completa)
     r, _ = processar(tmp_path)
-    assert chamadas == [] and r["releituras"] == 0 and r["linhas"] == 105
+    assert chamadas == [5] and r["linhas"] == 105      # nada é removido
+    assert r["itens_divergentes"] == ["JUC-01 (página 5)"]
+    assert DIVERGENCIA in alertas(r, "JUC-01") and DIVERGENCIA not in alertas(r, "CAL-01")
+
+
+def test_releitura_que_falha_mantem_a_primeira_leitura_sem_alerta(monkeypatch, tmp_path):
+    chamadas = preparar(monkeypatch, llm.ErroIASobrecarregada(llm.MENSAGEM_SOBRECARGA),
+                        principal=leitura_sem_cal_01)
+    r, saida = processar(tmp_path)
+    assert chamadas == [5] and r["linhas"] == 103 and r["itens_divergentes"] == []
+    # sem a segunda leitura, a página fica sem conferência: alerta ALTA geral
+    aviso = "[ALTA] página 5 escaneada sem segunda leitura (a releitura falhou); conferir com o PDF"
+    assert r["alertas_gerais"] == [aviso]
+    linhas_alta = sum(any(a.startswith("[ALTA]") for a in i["alertas"]) for i in r["itens_revisao"])
+    assert r["revisar_alta"] == linhas_alta + 1
+    assert resumo_da_planilha(saida)["Alertas gerais"] == aviso
 
 
 # ---------------------------------------------------------------- llm.reler_pagina

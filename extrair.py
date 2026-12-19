@@ -117,6 +117,9 @@ def exportar(caminho, ext: Extracao, linhas, sem_par, cob, meta):
          or "nenhuma"),
         ("Releituras de página pela IA",
          ", ".join(f"página {p}" for p in meta["paginas_relidas"]) or "nenhuma"),
+        ("Itens lidos em só uma das leituras",
+         "; ".join(f"ALTA: {i}" for i in meta["itens_divergentes"]) or "nenhum"),
+        ("Alertas gerais", "; ".join(meta["alertas_gerais"]) or "nenhum"),
         ("Itens sem preço (sob consulta ou indisponível)",
          sum(l.situacao in ("SOB CONSULTA", "INDISPONÍVEL") for l in linhas)),
         ("", ""),
@@ -131,7 +134,9 @@ def exportar(caminho, ext: Extracao, linhas, sem_par, cob, meta):
     for r, (k, v) in enumerate(dados, 1):
         res.cell(row=r, column=1, value=k).font = Font(bold=True)
         res.cell(row=r, column=2, value=v)
-        if k == "Páginas escaneadas sem itens extraídos" and meta["paginas_sem_itens"]:
+        if ((k == "Páginas escaneadas sem itens extraídos" and meta["paginas_sem_itens"])
+                or (k == "Itens lidos em só uma das leituras" and meta["itens_divergentes"])
+                or (k == "Alertas gerais" and meta["alertas_gerais"])):
             res.cell(row=r, column=1).fill = res.cell(row=r, column=2).fill = VERMELHO
     res.column_dimensions["A"].width = 48
     res.column_dimensions["B"].width = 110
@@ -150,34 +155,46 @@ def exportar(caminho, ext: Extracao, linhas, sem_par, cob, meta):
     wb.save(caminho)
 
 
-def reler_paginas_sem_itens(caminho_pdf: str, ext: Extracao, origem: dict[int, str],
-                            uso: dict) -> list[int]:
-    """Recuperação automática: cada página escaneada que veio sem itens é relida
-    pela IA numa chamada só com ela, e os itens encontrados entram na extração.
+def reler_paginas_escaneadas(caminho_pdf: str, ext: Extracao, origem: dict[int, str],
+                             uso: dict) -> tuple[list[int], set[tuple[int, str]], list[int]]:
+    """Segunda leitura de cada página escaneada, sozinha, numa nova chamada à IA.
 
-    A saída do modelo varia entre chamadas, mesmo com temperature 0; uma página
-    pulada numa leitura costuma sair na seguinte. Tokens e custo da releitura somam
-    no uso. Se a releitura falhar ou vier vazia, o alerta de página sem itens fica.
-    Devolve as páginas relidas.
+    A saída do modelo varia entre chamadas, mesmo com temperature 0: em testes reais
+    ele pulou a página 5 inteira numa leitura e só o CAL-01 em outra. Página
+    escaneada não tem camada de texto para conferir os códigos, então a segunda
+    leitura faz esse papel:
+      - itens (códigos) que só a releitura trouxe entram na extração;
+      - códigos lidos em só uma das leituras recebem alerta ALTA (devolvidos aqui
+        como pares (página, código) para regras.marcar_divergencias).
+    Tokens e custo da releitura somam no uso. Se a releitura falhar, a primeira
+    leitura vale sozinha e a página vai para a lista de não conferidas (alerta ALTA).
+    Devolve (páginas relidas, divergências, páginas não conferidas).
     """
     import llm
 
-    relidas = []
-    for pagina in regras.paginas_escaneadas_sem_itens(ext, origem):
+    relidas, divergentes, nao_conferidas = [], set(), []
+    for pagina in sorted(p for p, o in origem.items() if o == "escaneado"):
         relidas.append(pagina)
         try:
             parcial, uso_pagina = llm.reler_pagina(caminho_pdf, pagina)
         except Exception as erro:  # a leitura principal continua valendo
             log.warning("releitura falhou pagina=%s motivo=%s", pagina, erro)
+            nao_conferidas.append(pagina)
             continue
-        ext.itens.extend(parcial.itens)
-        ja_lidas = {regras.norm(c.texto_original) for c in ext.correcoes}
-        ext.correcoes.extend(c for c in parcial.correcoes if regras.norm(c.texto_original) not in ja_lidas)
         for chave in ("tokens_entrada", "tokens_saida", "custo_usd", "custo_brl"):
             uso[chave] = round(uso[chave] + uso_pagina[chave], 5)
-        log.info("releitura pagina=%s itens=%s modelo=%s tentativas=%s", pagina,
-                 len(parcial.itens), uso_pagina["modelo_usado"], uso_pagina["tentativas"])
-    return relidas
+
+        primeira = {i.codigo.strip() for i in ext.itens if i.pagina == pagina}
+        segunda = {i.codigo.strip() for i in parcial.itens}
+        novos = [i for i in parcial.itens if i.codigo.strip() not in primeira]
+        ext.itens.extend(novos)
+        ja_lidas = {regras.norm(c.texto_original) for c in ext.correcoes}
+        ext.correcoes.extend(c for c in parcial.correcoes if regras.norm(c.texto_original) not in ja_lidas)
+        divergentes |= {(pagina, codigo) for codigo in primeira ^ segunda}
+        log.info("releitura pagina=%s itens=%s novos=%s divergentes=%s modelo=%s tentativas=%s",
+                 pagina, len(parcial.itens), len(novos), sorted(primeira ^ segunda),
+                 uso_pagina["modelo_usado"], uso_pagina["tentativas"])
+    return relidas, divergentes, nao_conferidas
 
 
 def processar(caminho_pdf: str, saida: str, mock: str | None = None,
@@ -186,6 +203,8 @@ def processar(caminho_pdf: str, saida: str, mock: str | None = None,
     t0 = time.time()
     texto, origem = ler_camada_texto(caminho_pdf)
     paginas_relidas: list[int] = []
+    divergentes: set[tuple[int, str]] = set()
+    nao_conferidas: list[int] = []
 
     if mock:
         ext = Extracao.model_validate_json(Path(mock).read_text(encoding="utf-8"))
@@ -197,7 +216,8 @@ def processar(caminho_pdf: str, saida: str, mock: str | None = None,
         import llm
         ext, uso = llm.extrair_com_ia(caminho_pdf)
         modo = f"IA: {uso['modelo_usado']}"
-        paginas_relidas = reler_paginas_sem_itens(caminho_pdf, ext, origem, uso)
+        paginas_relidas, divergentes, nao_conferidas = reler_paginas_escaneadas(
+            caminho_pdf, ext, origem, uso)
 
     if salvar_json:
         Path(salvar_json).write_text(ext.model_dump_json(indent=2), encoding="utf-8")
@@ -205,12 +225,19 @@ def processar(caminho_pdf: str, saida: str, mock: str | None = None,
     linhas = regras.montar_linhas(ext, origem)
     sem_par = regras.aplicar_correcoes(ext, linhas)
     regras.validar(linhas, texto)
+    regras.marcar_divergencias(linhas, divergentes)
     cob = regras.cobertura(linhas, texto, origem)
     sem_itens = regras.paginas_escaneadas_sem_itens(ext, origem)
+    itens_divergentes = [f"{codigo} (página {pagina})" for pagina, codigo in sorted(divergentes)]
+    # Página vazia já tem o próprio alerta; aqui ficam as que tinham itens.
+    nao_conferidas = [p for p in nao_conferidas if p not in sem_itens]
+    alertas_gerais = ([f"[ALTA] {regras.alerta_pagina_sem_itens(p)}" for p in sem_itens]
+                      + [f"[ALTA] {regras.alerta_pagina_nao_conferida(p)}" for p in nao_conferidas])
 
     meta = {"arquivo": Path(caminho_pdf).name, "modo": modo,
             "segundos": time.time() - t0, "uso": uso,
-            "paginas_sem_itens": sem_itens, "paginas_relidas": paginas_relidas}
+            "paginas_sem_itens": sem_itens, "paginas_relidas": paginas_relidas,
+            "itens_divergentes": itens_divergentes, "alertas_gerais": alertas_gerais}
     Path(saida).parent.mkdir(parents=True, exist_ok=True)
     exportar(saida, ext, linhas, sem_par, cob, meta)
 
@@ -223,13 +250,14 @@ def processar(caminho_pdf: str, saida: str, mock: str | None = None,
         "linhas": len(linhas),
         # Página escaneada sem itens conta como pendência de prioridade alta, mesmo
         # sem linha de preço: assim o e-mail ao revisor nunca sai como [OK].
-        "revisar": n_rev + len(sem_itens),
-        "revisar_alta": n_alta + len(sem_itens),
+        "revisar": n_rev + len(alertas_gerais),
+        "revisar_alta": n_alta + len(alertas_gerais),
         "aprovadas": len(linhas) - n_rev,
         "paginas_sem_itens": sem_itens,
         "releituras": len(paginas_relidas),
         "paginas_relidas": paginas_relidas,
-        "alertas_gerais": [f"[ALTA] {regras.alerta_pagina_sem_itens(p)}" for p in sem_itens],
+        "itens_divergentes": itens_divergentes,
+        "alertas_gerais": alertas_gerais,
         "codigos_faltando": cob["faltando_na_extracao"],
         "codigos_nao_encontrados_no_pdf": cob["extraidos_sem_estar_no_texto"],
         "correcoes_sem_item": sem_par,
@@ -264,6 +292,9 @@ def main():
     print(f"Tempo: {r['segundos']} s | tokens {r['tokens_entrada']}/{r['tokens_saida']} | custo R$ {r['custo_brl']:.4f}")
     if r["releituras"]:
         print("Páginas relidas pela IA:", ", ".join(map(str, r["paginas_relidas"])))
+    if r["itens_divergentes"]:
+        print("ATENÇÃO: itens lidos em só uma das leituras:", ", ".join(r["itens_divergentes"]),
+              file=sys.stderr)
     if r["paginas_sem_itens"]:
         print("ATENÇÃO: páginas escaneadas sem itens extraídos:",
               ", ".join(map(str, r["paginas_sem_itens"])), file=sys.stderr)

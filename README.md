@@ -9,10 +9,10 @@ com as linhas duvidosas separadas para conferência humana.
 | | |
 |---|---|
 | API publicada | https://extrator-tabelas-preco.onrender.com (`GET /saude`, `POST /extrair` com token) |
-| Acerto no PDF de exemplo | **105 de 105 preços (100%)** em 3 leituras independentes da IA |
-| Custo medido | **R$ 0,09 a R$ 0,13 por tabela** (`gemini-3.5-flash-lite`) |
-| Tempo por tabela | 14 a 24 s |
-| Entregável | [`saida/tabela_27_precos.xlsx`](saida/tabela_27_precos.xlsx), gerada pela API publicada |
+| Acerto no PDF de exemplo | **105 de 105 preços (100%)** em 3 leituras de 18/12; em 19/12, 3 leituras com falhas da IA (98, 80 e 103 de 105), cada uma tratada por regra ou releitura ([testes reais](#testes-reais-de-1912)) |
+| Custo medido | **R$ 0,087 a R$ 0,147 por leitura completa** (`gemini-3.5-flash-lite`, 6 medições) |
+| Tempo por tabela | 13,7 a 23,9 s por leitura completa (mesmas 6 medições) |
+| Entregável | [`saida/tabela_27_precos.xlsx`](saida/tabela_27_precos.xlsx), gerada pela API publicada em 18/12 (105/105) |
 
 **Divisão de papéis:** a IA lê (o trabalho repetitivo que hoje é digitado), as
 regras decidem (de forma auditável) e a pessoa confere só as exceções.
@@ -57,8 +57,8 @@ PDF do fornecedor
    │
    ├─► 2. IA (Gemini): transcreve TODAS as páginas, inclusive as escaneadas,
    │      num JSON com formato fixo (schema.py). Só transcreve: não corrige,
-   │      não calcula, não aplica errata. Página escaneada que voltar sem itens
-   │      é relida sozinha numa segunda chamada.
+   │      não calcula, não aplica errata. Toda página escaneada é relida
+   │      sozinha numa segunda chamada, que confere a primeira leitura.
    │
    ├─► 3. Regras determinísticas (regras.py), sem IA:
    │      • aplica erratas, descontinuações e promoções com data
@@ -66,7 +66,8 @@ PDF do fornecedor
    │      • confere se todos os códigos do PDF foram extraídos (e nenhum inventado)
    │      • detecta valor fora do padrão do produto e grades fora de ordem
    │      • marca páginas escaneadas para conferência
-   │      • alerta ALTA para página escaneada sem nenhum item extraído
+   │      • alerta ALTA para página escaneada sem itens, item lido em só uma
+   │        das duas leituras e página que ficou sem a segunda leitura
    │
    └─► 4. Planilha (.xlsx)
           • Preços: tudo, com vigência, observação e alertas
@@ -90,16 +91,33 @@ humana (errata aplicada, erro de digitação do fornecedor, página escaneada). 
 de leitura da IA são cobertos por testes com erros simulados em
 `testes/test_regras.py`: valor trocado, item inventado e valor ilegível vão para a aba
 Revisão; item pulado não gera linha, e por isso é apontado em "códigos faltando" (aba
-Resumo, resposta da API e e-mail ao revisor). Página escaneada pulada inteira é
-apontada em "páginas sem itens" (ver
+Resumo, resposta da API e e-mail ao revisor). Em página escaneada, que não tem texto
+para conferir os códigos, quem confere é a segunda leitura (ver
 [Página escaneada pulada pela IA](#página-escaneada-pulada-pela-ia)).
+
+### Testes reais de 19/12
+
+Leituras pelo webhook do n8n Cloud, avaliadas com `avaliar.py`. As três tiveram falhas
+de leitura da IA, todas com **0 preços errados**:
+
+| Versão da API | Resultado | Tempo | Custo | O que aconteceu | Tratamento |
+|---|---|---|---|---|---|
+| 1.2.0 | 98/105 | 23,9 s | R$ 0,1205 | IA pulou a página 5 inteira (escaneada: JUC-01 e CAL-01), sem alerta | Alerta ALTA de página sem itens e releitura da página (1.3.0) |
+| 1.3.0 | 80/105 | 21,3 s | R$ 0,1467 | 25 nomes com a variação repetida ("Freijó · Freijó"); preços certos | Regra que tira a repetição; `avaliar.py` mostra "divergência de nome" |
+| 1.3.0 com a regra de nomes | 103/105 | 17,9 s | R$ 0,0870 | IA leu o JUC-01 da página 5 e pulou só o CAL-01, sem alerta | Releitura de toda página escaneada, com alerta ALTA em item lido em só uma das leituras (1.4.0) |
+
+Num teste pelo Gmail em 19/12 (versão 1.3.0), a IA também pulou a página 5 na primeira
+leitura, e a releitura automática recuperou os 7 itens (105 linhas no final).
+
+A lição dos três casos: a mesma entrada produz saídas diferentes do modelo, e cada
+falha encontrada virou uma conferência determinística, que não depende da IA acertar.
 
 O que o protótipo tratou:
 
 | Situação no PDF | Tratamento |
 |---|---|
 | Dois layouts (matriz por grade e lista pontilhada) | IA normaliza para o mesmo formato |
-| Página 5 escaneada | IA lê por visão; linhas marcadas para conferência. Se a página vier sem itens, é relida sozinha e, persistindo, vira alerta ALTA |
+| Página 5 escaneada | IA lê por visão; linhas marcadas para conferência. A página é sempre relida sozinha: itens que só a releitura trouxe entram na planilha, e item lido em só uma das leituras vira alerta ALTA |
 | Errata: Cambará couro impresso 7.490, correto 7.940 | Regra aplica 7.940 e registra o valor original |
 | Jatobá 3 lugares Grade 2 = 1.389,00 (erro do fornecedor) | Mantém o valor impresso e marca revisão de prioridade alta |
 | Banqueta Alecrim: 1.390 em promoção até 31/01, depois 1.650 | Duas linhas com vigências diferentes |
@@ -109,19 +127,27 @@ O que o protótipo tratou:
 
 ## Custos medidos
 
-Chamadas reais com o PDF de exemplo (5 páginas), em 18/12/2026, com
-`gemini-3.5-flash-lite` (US$ 0,30 por milhão de tokens de entrada e US$ 2,50 de saída;
-cotação de R$ 5,50):
+Chamadas reais com o PDF de exemplo (5 páginas), com `gemini-3.5-flash-lite`
+(US$ 0,30 por milhão de tokens de entrada e US$ 2,50 de saída; cotação de R$ 5,50).
+Todas são de uma leitura completa, sem a releitura da página escaneada:
 
-| Chamada | Tokens de entrada | Tokens de saída | Tempo | Custo |
-|---|---|---|---|---|
-| API no Render | 2.986 | 8.983 | 23,7 s | US$ 0,0234 (R$ 0,128) |
-| API no Render | 2.986 | 6.100 | 13,7 s | US$ 0,0162 (R$ 0,089) |
-| Webhook n8n → API | 2.986 | 6.100 | 20,2 s | US$ 0,0162 (R$ 0,089) |
+| Data | Chamada | Tokens de entrada | Tokens de saída | Tempo | Custo |
+|---|---|---|---|---|---|
+| 18/12 | API no Render | 2.986 | 8.983 | 23,7 s | R$ 0,1284 |
+| 18/12 | API no Render | 2.986 | 6.100 | 13,7 s | R$ 0,0888 |
+| 18/12 | Webhook n8n → API | 2.986 | 6.100 | 20,2 s | R$ 0,0888 |
+| 19/12 | Webhook n8n → API (1.2.0) | 2.986 | 8.405 | 23,9 s | R$ 0,1205 |
+| 19/12 | Webhook n8n → API (1.3.0) | 2.986 | 10.310 | 21,3 s | R$ 0,1467 |
+| 19/12 | Webhook n8n → API (1.3.0) | 3.126 | 5.955 | 17,9 s | R$ 0,0870 |
 
+- Faixa medida: **13,7 a 23,9 s** e **R$ 0,087 a R$ 0,147** por leitura completa.
+- A partir da versão 1.4.0, toda página escaneada é relida sozinha (no exemplo, só a
+  página 5): é uma chamada a mais por tabela, com tempo e custo ainda não medidos em
+  produção.
 - Quase todo o custo vem dos tokens de saída, que incluem o raciocínio do modelo e
   variam de uma execução para outra.
-- Projeção: 100 tabelas por mês custam cerca de **R$ 9 a R$ 13** de IA.
+- Projeção pela faixa medida: 100 tabelas por mês custam de **R$ 8,70 a R$ 14,70** de
+  IA, mais as releituras.
 - Infraestrutura da demonstração: Render no plano gratuito e n8n Cloud em período de
   teste. Em produção, os dois precisam de planos pagos (ver
   [O que falta para produção](#o-que-falta-para-produção-real-na-empresa)).
@@ -355,13 +381,21 @@ tentativa) devolveu 98 linhas em vez de 105. A IA pulou a página 5 inteira
      webhook.
    - **Contagem:** entra em `revisar` e `revisar_alta` mesmo sem linha de preço
      associada, para o e-mail nunca sair como `[OK]` nesse caso.
-2. **Releitura automática:** cada página nessa situação é recortada do PDF
-   (`pypdfium2`, mantendo a imagem original) e enviada sozinha numa segunda chamada à
-   IA, com as mesmas novas tentativas e o mesmo modelo reserva. Os itens recuperados
-   entram na planilha com o número certo da página.
-   - **Registro:** `releituras` e `paginas_relidas`, na resposta, na aba Resumo e no
-     log. Tokens e custo da releitura somam no total.
-   - **Se a releitura falhar ou vier vazia:** o alerta ALTA continua.
+2. **Segunda leitura de toda página escaneada (versão 1.4.0):** na leitura seguinte, a
+   IA pulou só o CAL-01 da página 5 (103 de 105). Como a página tinha itens, o alerta
+   do passo 1 não disparou. Por isso, toda página escaneada passa a ser recortada do
+   PDF (`pypdfium2`, mantendo a imagem original) e enviada sozinha numa segunda chamada
+   à IA, com as mesmas novas tentativas e o mesmo modelo reserva. A segunda leitura faz
+   o papel da conferência de códigos que a camada de texto faz nas outras páginas:
+   - itens (códigos) que só a releitura trouxe entram na planilha, com o número certo
+     da página;
+   - código lido em só uma das duas leituras recebe alerta ALTA ("item lido em só uma
+     das leituras"), também listado em `itens_divergentes` e na aba Resumo; nada é
+     removido;
+   - se a releitura falhar, vale a primeira leitura e a página recebe alerta ALTA geral
+     ("página N escaneada sem segunda leitura").
+   - **Registro:** `releituras`, `paginas_relidas` e `itens_divergentes`, na resposta,
+     na aba Resumo e no log. Tokens e custo da releitura somam no total.
 
 ### Variação repetida no nome ("Freijó · Freijó")
 
