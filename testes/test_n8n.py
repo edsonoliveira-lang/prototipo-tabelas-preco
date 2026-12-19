@@ -72,31 +72,54 @@ def test_erro_do_webhook_nao_usa_502():
 
 
 # ---------------------------------------------------------------- fluxo do Gmail
+GATILHO = "Nova tabela no e-mail"
+
+
 def nos_gmail():
     f = carregar(PASTA / "fluxo_producao_gmail.json")
     return f, {n["name"]: n for n in f["nodes"]}
 
 
-def test_gmail_configuracao_repassa_o_anexo():
-    # Sem includeBinary o nó Set descarta o binário do gatilho e a API não
-    # recebe o PDF ("expects ... binary file 'attachment_0', but none was found").
+def test_gmail_gatilho_aceita_email_com_marcador_mesmo_sem_anexo():
+    # Sem has:attachment nem filename:pdf: e-mail com o marcador e sem PDF
+    # também dispara o fluxo, para o revisor ser avisado.
     _, nos = nos_gmail()
-    assert nos["Configuração"]["parameters"]["options"]["includeBinary"] is True
+    assert nos[GATILHO]["parameters"]["filters"]["q"] == "label:tabelas-de-preco is:unread"
 
 
-def test_gmail_desvia_email_sem_pdf_para_aviso_de_falha():
+def test_gmail_anexo_lido_direto_do_gatilho():
+    # O nó Set (Configuração) não repassa o binário em todas as versões; por isso
+    # o PDF é lido do gatilho e não da entrada do nó.
+    _, nos = nos_gmail()
+    codigo = nos["Escolher anexo PDF"]["parameters"]["jsCode"]
+    assert f"$('{GATILHO}').itemMatching(i)" in codigo
+    assert "includeBinary" not in nos["Configuração"]["parameters"]["options"]
+
+
+def test_gmail_avisos_diferentes_para_sem_pdf_e_falha_da_api():
     f, nos = nos_gmail()
     assert f["connections"]["Configuração"]["main"][0][0]["node"] == "Escolher anexo PDF"
     sim, nao = f["connections"]["Tem PDF?"]["main"]
-    assert sim[0]["node"] == "Extrair preços (API)" and nao[0]["node"] == "Avisar falha"
+    assert sim[0]["node"] == "Extrair preços (API)" and nao[0]["node"] == "Avisar sem PDF"
+    assert f["connections"]["Extrair preços (API)"]["main"][1][0]["node"] == "Avisar falha"
     corpo = nos["Extrair preços (API)"]["parameters"]["bodyParameters"]["parameters"][0]
     assert corpo["inputDataFieldName"] == "pdf"
-    assert "$json.motivo" in nos["Avisar falha"]["parameters"]["message"]
+
+    sem_pdf = nos["Avisar sem PDF"]["parameters"]
+    assert sem_pdf["subject"].startswith("=[SEM PDF] Tabela de preços não recebida: ")
+    assert "Peça ao fornecedor" in sem_pdf["message"]
+    falha = nos["Avisar falha"]["parameters"]
+    assert falha["subject"].startswith("=[FALHA] ")
+    assert "/saude" in falha["message"] and "fornecedor" not in falha["message"]
 
 
-def rodar_codigo_n8n(codigo, itens):
-    """Executa o JavaScript de um nó Code no Node, simulando $input.all()."""
-    script = (f"const $input = {{ all: () => {json.dumps(itens)} }};\n"
+def rodar_codigo_n8n(codigo, entrada, gatilho):
+    """Executa o JavaScript de um nó Code no Node, simulando $input.all() e
+    $('<nó>').itemMatching(i) (que devolve o item do gatilho ligado ao item i)."""
+    script = (f"const $input = {{ all: () => {json.dumps(entrada)} }};\n"
+              f"const gatilho = {json.dumps(gatilho)};\n"
+              f"const $ = (nome) => {{ if (nome !== {json.dumps(GATILHO)}) throw new Error(nome);\n"
+              "  return { itemMatching: (i) => gatilho[i] }; };\n"
               f"const saida = (() => {{\n{codigo}\n}})();\n"
               "console.log(JSON.stringify(saida));")
     r = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
@@ -111,15 +134,17 @@ def test_gmail_escolhe_o_primeiro_anexo_pdf():
     assinatura = {"fileName": "logo.png", "mimeType": "image/png"}
     tabela = {"fileName": "Tabela_27.PDF", "mimeType": "application/pdf"}
     outro_pdf = {"fileName": "catalogo.pdf", "mimeType": "application/pdf"}
-    itens = [
-        {"json": {"api_url": "x"}, "binary": {"attachment_0": assinatura, "attachment_1": tabela,
-                                              "attachment_2": outro_pdf}},
-        {"json": {"api_url": "x"}, "binary": {"attachment_0": assinatura}},
-        {"json": {"api_url": "x"}},
+    # A entrada vem do Configuração, sem binário; os anexos estão no gatilho.
+    entrada = [{"json": {"api_url": "x"}} for _ in range(3)]
+    gatilho = [
+        {"json": {"subject": "Tabela 27"},
+         "binary": {"attachment_0": assinatura, "attachment_1": tabela, "attachment_2": outro_pdf}},
+        {"json": {"subject": "Só assinatura"}, "binary": {"attachment_0": assinatura}},
+        {"json": {"subject": "Sem anexo"}},
     ]
-    com_pdf, so_imagem, sem_anexo = rodar_codigo_n8n(codigo, itens)
+    com_pdf, so_imagem, sem_anexo = rodar_codigo_n8n(codigo, entrada, gatilho)
     assert com_pdf["json"]["tem_pdf"] is True and com_pdf["binary"] == {"pdf": tabela}
-    assert com_pdf["pairedItem"] == 0
+    assert com_pdf["json"]["api_url"] == "x" and com_pdf["pairedItem"] == 0
     for item, i in ((so_imagem, 1), (sem_anexo, 2)):
         assert item["json"]["tem_pdf"] is False and item["json"]["motivo"] == "e-mail sem PDF"
         assert "binary" not in item and item["pairedItem"] == i

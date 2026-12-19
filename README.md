@@ -155,16 +155,25 @@ O código foi escrito com apoio do Claude (Anthropic).
 input data to contain a binary file 'attachment_0', but none was found*, embora o
 gatilho do Gmail tenha baixado o PDF.
 
-**Causa:** o nó **Configuração** (Set / Edit Fields, versão 3.4) só repassa os campos
-que define. Sem a opção *Include Binary File*, ele descarta o anexo recebido do
-gatilho, e o nó seguinte não encontra o arquivo.
+**Causa:** o nó **Configuração** (Set / Edit Fields) só repassa os campos que define e
+descarta o anexo recebido do gatilho. A opção que mantinha o binário (*Include Binary
+File*) não aparece em todas as versões do n8n, então não dá para contar com ela.
 
-**Solução:** a opção *Include Binary File* (`includeBinary`) fica ligada no nó
-**Configuração**. Além disso, o fluxo não depende mais da posição do anexo: o nó
-**Escolher anexo PDF** pega o primeiro anexo cujo nome termina em `.pdf` (ignorando,
-por exemplo, imagens de assinatura) e o entrega à API no campo `pdf`. Se o e-mail não
-tiver PDF, o nó **Tem PDF?** desvia para **Avisar falha**, que informa ao revisor o
-motivo "e-mail sem PDF".
+**Solução:** o fluxo não depende mais do binário passar pelo **Configuração**. O nó
+**Escolher anexo PDF** lê os anexos direto do gatilho, com
+`$('Nova tabela no e-mail').itemMatching(i)`, pega o primeiro cujo nome termina em
+`.pdf` (ignorando, por exemplo, imagens de assinatura) e o entrega à API no campo `pdf`.
+Isso funciona em qualquer versão do nó Set.
+
+### Avisos ao revisor
+
+O gatilho processa todo e-mail não lido com o marcador `tabelas-de-preco`, com ou sem
+anexo (filtro `label:tabelas-de-preco is:unread`). Há dois avisos diferentes:
+
+| Situação | Assunto do aviso | Orientação |
+|---|---|---|
+| E-mail sem anexo em PDF | `[SEM PDF] Tabela de preços não recebida: <assunto>` | Pedir a tabela em PDF ao fornecedor |
+| A API falhou após 3 tentativas | `[FALHA] Tabela de preços não processada: <assunto>` | Conferir o serviço em `/saude` e processar manualmente |
 
 ## Próximos passos para produção
 

@@ -14,7 +14,7 @@
         },
         "simple": false,
         "filters": {
-          "q": "has:attachment filename:pdf label:tabelas-de-preco is:unread"
+          "q": "label:tabelas-de-preco is:unread"
         },
         "options": {
           "downloadAttachments": true
@@ -47,9 +47,7 @@
             }
           ]
         },
-        "options": {
-          "includeBinary": true
-        }
+        "options": {}
       },
       "id": "65fee0e5-ea19-4ab5-b2a0-6baf72f7cda4",
       "name": "Configuração",
@@ -62,7 +60,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Pega o primeiro anexo cujo nome termina em .pdf, ignorando imagens de\n// assinatura e outros anexos. O PDF segue no campo binário \"pdf\".\nreturn $input.all().map((item, i) => {\n  const anexos = item.binary ?? {};\n  const chave = Object.keys(anexos).find(\n    (k) => (anexos[k].fileName ?? '').toLowerCase().endsWith('.pdf')\n  );\n  if (!chave) {\n    return { json: { ...item.json, tem_pdf: false, motivo: 'e-mail sem PDF' }, pairedItem: i };\n  }\n  return {\n    json: { ...item.json, tem_pdf: true, anexo_pdf: anexos[chave].fileName },\n    binary: { pdf: anexos[chave] },\n    pairedItem: i,\n  };\n});"
+        "jsCode": "// Pega o primeiro anexo cujo nome termina em .pdf, ignorando imagens de\n// assinatura e outros anexos. Lê os anexos direto do gatilho do Gmail, para\n// não depender de o nó Configuração repassar o binário (isso muda entre\n// versões do nó Set). O PDF segue no campo binário \"pdf\".\nreturn $input.all().map((item, i) => {\n  const email = $('Nova tabela no e-mail').itemMatching(i);\n  const anexos = email.binary ?? {};\n  const chave = Object.keys(anexos).find(\n    (k) => (anexos[k].fileName ?? '').toLowerCase().endsWith('.pdf')\n  );\n  if (!chave) {\n    return { json: { ...item.json, tem_pdf: false, motivo: 'e-mail sem PDF' }, pairedItem: i };\n  }\n  return {\n    json: { ...item.json, tem_pdf: true, anexo_pdf: anexos[chave].fileName },\n    binary: { pdf: anexos[chave] },\n    pairedItem: i,\n  };\n});"
       },
       "id": "2e6b4c1d-9a3f-4d7e-8b52-c1f0a6d3e984",
       "name": "Escolher anexo PDF",
@@ -208,9 +206,26 @@
     {
       "parameters": {
         "sendTo": "={{ $('Configuração').item.json.email_revisor }}",
+        "subject": "=[SEM PDF] Tabela de preços não recebida: {{ $('Nova tabela no e-mail').item.json.subject }}",
+        "emailType": "text",
+        "message": "=Chegou um e-mail com o marcador tabelas-de-preco, mas sem anexo em PDF.\n\nE-mail: {{ $('Nova tabela no e-mail').item.json.subject }}\nRemetente: {{ $('Nova tabela no e-mail').item.json.from?.text ?? $('Nova tabela no e-mail').item.json.from }}\n\nNenhuma tabela foi processada. Peça ao fornecedor que envie a tabela de preços em PDF (arquivo com extensão .pdf) e aplique o marcador no novo e-mail.",
+        "options": {}
+      },
+      "id": "b3e8f1a6-5c2d-4f9b-8a17-e4d6c0b9f235",
+      "name": "Avisar sem PDF",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Configuração').item.json.email_revisor }}",
         "subject": "=[FALHA] Tabela de preços não processada: {{ $('Nova tabela no e-mail').item.json.subject }}",
         "emailType": "text",
-        "message": "=Não foi possível processar a tabela recebida por e-mail.\n\nE-mail: {{ $('Nova tabela no e-mail').item.json.subject }}\nRemetente: {{ $('Nova tabela no e-mail').item.json.from?.text ?? $('Nova tabela no e-mail').item.json.from }}\nMotivo: {{ $json.motivo ?? $json.error?.message ?? $json.message ?? JSON.stringify($json) }}\n\n{{ $json.motivo ? 'O e-mail não tem anexo com nome terminado em .pdf. Peça ao fornecedor a tabela em PDF.' : 'A API foi chamada 3 vezes. Confira se o serviço está no ar (' + $('Configuração').item.json.api_url + '/saude) e processe a tabela manualmente se necessário.' }}",
+        "message": "=Não foi possível processar a tabela recebida por e-mail.\n\nE-mail: {{ $('Nova tabela no e-mail').item.json.subject }}\nRemetente: {{ $('Nova tabela no e-mail').item.json.from?.text ?? $('Nova tabela no e-mail').item.json.from }}\nMotivo: {{ $json.error?.message ?? $json.message ?? JSON.stringify($json) }}\n\nA API foi chamada 3 vezes. Confira se o serviço está no ar ({{ $('Configuração').item.json.api_url }}/saude) e processe a tabela manualmente se necessário.",
         "options": {}
       },
       "id": "5b0f2f7e-3c55-4c1e-9a43-7d0d3f8f2a10",
@@ -224,7 +239,7 @@
     },
     {
       "parameters": {
-        "content": "## Credenciais\n**Extrair preços (API)**: Header Auth com Name `Authorization` e Value `Bearer <API_TOKEN>`.\n**Gmail** (gatilho, envio e aviso de falha): OAuth2 do Gmail.\n\nA API no plano gratuito do Render dorme após 15 min: a primeira chamada leva cerca de 1 min (timeout de 180 s e até 3 tentativas). Se falhar, o revisor recebe o aviso de falha.\n\nO fluxo usa o primeiro anexo com nome terminado em .pdf; e-mail sem PDF também gera o aviso de falha.",
+        "content": "## Credenciais\n**Extrair preços (API)**: Header Auth com Name `Authorization` e Value `Bearer <API_TOKEN>`.\n**Gmail** (gatilho, envio e avisos): OAuth2 do Gmail.\n\nA API no plano gratuito do Render dorme após 15 min: a primeira chamada leva cerca de 1 min (timeout de 180 s e até 3 tentativas). Se falhar, o revisor recebe o aviso de falha.\n\nQualquer e-mail não lido com o marcador tabelas-de-preco dispara o fluxo. Ele usa o primeiro anexo terminado em .pdf (lido direto do gatilho); sem PDF, o revisor recebe [SEM PDF]; se a API falhar, [FALHA].",
         "height": 260,
         "width": 420
       },
@@ -323,7 +338,7 @@
         ],
         [
           {
-            "node": "Avisar falha",
+            "node": "Avisar sem PDF",
             "type": "main",
             "index": 0
           }
