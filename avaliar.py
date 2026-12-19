@@ -10,12 +10,19 @@ Uma linha do gabarito que não aparece na saída, quando existe na saída uma li
 "a mais" com o mesmo código, a mesma vigência e o mesmo preço, é mostrada como
 DIVERGÊNCIA DE NOME (o preço foi lido certo, só o nome da variação mudou), e não
 como linha faltando.
+
+Também conta as linhas com texto corrompido pela IA (Ã ou Â seguido de caractere
+fora do ASCII, como "FreijÃ³"), separando nomes (produto e variação) e medidas.
 """
 import sys
 
 import pandas as pd
 
-from regras import norm
+from regras import norm, texto_corrompido
+
+# Colunas de texto vindas da leitura (Alertas fica de fora: é texto das regras).
+COLUNAS_NOME = ("Produto", "Variação")
+COLUNAS_TEXTO = ("Fornecedor", "Produto", "Variação", "Medidas (cm)", "Observação")
 
 
 def carregar(caminho):
@@ -48,8 +55,16 @@ def comparar(gab_path, out_path) -> dict:
             faltando.remove(k)
             sobrando.remove(par)
 
+    def corrompidas(colunas):
+        presentes = [c for c in colunas if c in out.columns]
+        return int(out[presentes].map(lambda v: texto_corrompido(v) if isinstance(v, str) else False)
+                   .any(axis=1).sum())
+
     return {
         "gab": gab, "out": out, "linhas_gabarito": len(gab),
+        "linhas_texto_corrompido": corrompidas(COLUNAS_TEXTO),
+        "nomes_corrompidos": corrompidas(COLUNAS_NOME),
+        "medidas_corrompidas": corrompidas(("Medidas (cm)",)),
         "certos": len(comuns) - len(errados), "errados": errados, "erros_pegos": erros_pegos,
         "faltando": faltando, "sobrando": sobrando, "divergencias_de_nome": divergencias,
         "revisao": int((out["Revisar"] == "SIM").sum()),
@@ -67,6 +82,8 @@ def main(gab_path, out_path):
     print(f"Linhas faltando:               {len(r['faltando'])}")
     print(f"Linhas a mais (não esperadas): {len(r['sobrando'])}")
     print(f"Enviadas para revisão humana:  {r['revisao']}")
+    print(f"Linhas com texto corrompido:   {r['linhas_texto_corrompido']} "
+          f"(nomes: {r['nomes_corrompidos']}, medidas: {r['medidas_corrompidas']})")
     for k in r["errados"]:
         marca = "revisão" if k in r["erros_pegos"] else "PASSOU SEM REVISÃO"
         print(f"  ERRO {k[0]} {k[1]}: esperado {gab.at[k, 'Preço (R$)']}, lido {out.at[k, 'Preço (R$)']} [{marca}]")

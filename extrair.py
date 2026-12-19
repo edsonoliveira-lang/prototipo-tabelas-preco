@@ -226,13 +226,15 @@ def processar(caminho_pdf: str, saida: str, mock: str | None = None,
     sem_par = regras.aplicar_correcoes(ext, linhas)
     regras.validar(linhas, texto)
     regras.marcar_divergencias(linhas, divergentes)
+    corrompidos_gerais = regras.marcar_texto_corrompido(linhas, ext)
     cob = regras.cobertura(linhas, texto, origem)
     sem_itens = regras.paginas_escaneadas_sem_itens(ext, origem)
     itens_divergentes = [f"{codigo} (página {pagina})" for pagina, codigo in sorted(divergentes)]
     # Página vazia já tem o próprio alerta; aqui ficam as que tinham itens.
     nao_conferidas = [p for p in nao_conferidas if p not in sem_itens]
     alertas_gerais = ([f"[ALTA] {regras.alerta_pagina_sem_itens(p)}" for p in sem_itens]
-                      + [f"[ALTA] {regras.alerta_pagina_nao_conferida(p)}" for p in nao_conferidas])
+                      + [f"[ALTA] {regras.alerta_pagina_nao_conferida(p)}" for p in nao_conferidas]
+                      + [f"[ALTA] {a}" for a in corrompidos_gerais])
 
     meta = {"arquivo": Path(caminho_pdf).name, "modo": modo,
             "segundos": time.time() - t0, "uso": uso,

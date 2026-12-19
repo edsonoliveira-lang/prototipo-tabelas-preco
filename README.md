@@ -431,6 +431,23 @@ sobrescreveu a linha promocional. A linha foi para revisão, mas só com alerta 
 2. Nenhuma correção sobrescreve uma linha em promoção: se tentar, a linha fica como
    impressa e recebe alerta ALTA.
 
+### Texto corrompido pela IA ("FreijÃ³", "Redondo Ã‱ 50")
+
+**Sintoma:** em 2 de 5 execuções de 19/12 (versão 1.4.0), o modelo devolveu parte do
+texto com caracteres corrompidos, no padrão de UTF-8 lido como Latin-1: "Freijó" virou
+"FreijÃ³", "Redondo Ø 50" virou "Redondo Ã‱ 50" e as medidas "180 × 95 × 80" viraram
+"180 Ã┐ 95 Ã┐ 80". Os preços estavam certos, e na mesma resposta outros acentos
+("balcão") saíram corretos: o defeito é do modelo, não da leitura do JSON.
+
+**Solução:** detectar, sem reparar. O segundo caractere vem trocado ("Ã‱", "Ã┐"), então
+não há conversão automática confiável.
+- `regras.marcar_texto_corrompido`: `Ã` ou `Â` seguido de caractere fora do ASCII (o
+  que não ocorre em português; "SÃO PAULO" não é marcado) em produto, variação,
+  medidas ou observação gera alerta ALTA "texto com caracteres corrompidos pela IA;
+  conferir com o PDF" na linha. No cabeçalho, nas condições gerais e nas correções,
+  vira alerta geral.
+- O `avaliar.py` conta as linhas com texto corrompido, separando nomes e medidas.
+
 ### Gemini sobrecarregado (503 UNAVAILABLE)
 
 **Sintoma:** em 19/12/2026, duas chamadas seguidas pelo webhook falharam com

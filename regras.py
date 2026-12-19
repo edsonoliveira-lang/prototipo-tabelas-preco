@@ -309,3 +309,39 @@ def marcar_divergencias(linhas: list[Linha], divergentes: set[tuple[int, str]]) 
     for l in linhas:
         if (l.pagina, l.codigo) in divergentes:
             l.alertar("ALTA", ALERTA_DIVERGENCIA)
+
+
+# ---------------------------------------------------------------- texto corrompido
+# Em 2 de 5 execuções de 19/12, o modelo devolveu texto UTF-8 lido como Latin-1
+# ("FreijÃ³", "Redondo Ã‱ 50", "180 Ã┐ 95"). Não há reparo automático confiável (o
+# segundo caractere vem trocado), então a linha vai para revisão. Ã ou Â seguido de
+# caractere fora do ASCII não ocorre em português; "SÃO PAULO" (Ã seguido de letra
+# ASCII) não é marcado.
+RE_CORROMPIDO = re.compile(r"[ÃÂ][^\x00-\x7F]")
+ALERTA_CORROMPIDO = "texto com caracteres corrompidos pela IA; conferir com o PDF"
+
+
+def texto_corrompido(texto: Optional[str]) -> bool:
+    return bool(texto and RE_CORROMPIDO.search(texto))
+
+
+def marcar_texto_corrompido(linhas: list[Linha], ext: Extracao) -> list[str]:
+    """Alerta ALTA nas linhas com produto, variação, medidas ou observação
+    corrompidos. Devolve alertas gerais para os textos sem linha (fornecedor,
+    condições gerais, correções)."""
+    for l in linhas:
+        campos = [l.produto, l.variacao, l.medidas, *l.observacoes]
+        if any(texto_corrompido(t) for t in campos):
+            l.alertar("ALTA", ALERTA_CORROMPIDO)
+
+    gerais = []
+    cab = ext.cabecalho
+    if any(texto_corrompido(t) for t in (cab.fornecedor, cab.numero_tabela)):
+        gerais.append(f"{ALERTA_CORROMPIDO} (cabeçalho)")
+    for n, cond in enumerate(cab.condicoes, 1):
+        if texto_corrompido(cond):
+            gerais.append(f"{ALERTA_CORROMPIDO} (condição geral {n})")
+    for c in ext.correcoes:
+        if any(texto_corrompido(t) for t in (c.texto_original, c.variacao)):
+            gerais.append(f"{ALERTA_CORROMPIDO} (correção {c.codigo})")
+    return gerais
