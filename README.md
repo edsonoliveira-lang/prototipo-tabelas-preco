@@ -389,12 +389,17 @@ tentativa) devolveu 98 linhas em vez de 105. A IA pulou a página 5 inteira
    o papel da conferência de códigos que a camada de texto faz nas outras páginas:
    - itens (códigos) que só a releitura trouxe entram na planilha, com o número certo
      da página;
-   - código lido em só uma das duas leituras recebe alerta ALTA ("item lido em só uma
-     das leituras"), também listado em `itens_divergentes` e na aba Resumo; nada é
-     removido;
+   - se a primeira leitura não trouxe nenhum item da página e a releitura trouxe, a
+     página foi pulada e recuperada: alerta geral MÉDIA ("página N pulada na primeira
+     leitura e recuperada pela releitura"), em `paginas_recuperadas` e na aba Resumo.
+     Aconteceu em 3 de 5 execuções de 19/12 com `gemini-3.5-flash-lite`;
+   - se as duas leituras têm itens e os códigos divergem (o caso CAL-01), o código
+     lido em só uma delas recebe alerta ALTA ("item lido em só uma das leituras"),
+     também listado em `itens_divergentes` e na aba Resumo; nada é removido;
    - se a releitura falhar, vale a primeira leitura e a página recebe alerta ALTA geral
      ("página N escaneada sem segunda leitura").
-   - **Registro:** `releituras`, `paginas_relidas` e `itens_divergentes`, na resposta,
+   - **Registro:** `releituras`, `paginas_relidas`, `paginas_recuperadas` e
+     `itens_divergentes`, na resposta,
      na aba Resumo e no log. Tokens e custo da releitura somam no total.
 
 ### Variação repetida no nome ("Freijó · Freijó")

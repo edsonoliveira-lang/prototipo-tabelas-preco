@@ -100,17 +100,22 @@ def test_releitura_recupera_os_itens_e_o_total_volta_a_105(monkeypatch, tmp_path
     chamadas = preparar(monkeypatch, so_pagina_5)
     r, saida = processar(tmp_path)
     assert chamadas == [5]
-    assert r["linhas"] == 105 and r["revisar"] == 9
-    assert r["paginas_sem_itens"] == [] and r["alertas_gerais"] == []
-    # os 7 preços vieram só da releitura: todos com alerta ALTA
-    assert r["itens_divergentes"] == ["CAL-01 (página 5)", "JUC-01 (página 5)"]
-    assert r["revisar_alta"] == 1 + 7
+    # Caso das execuções 2, 3 e 5 de 19/12: página pulada inteira e recuperada.
+    # Não é divergência de códigos: alerta geral MÉDIA, sem ALTA nas linhas.
+    recuperada = "[MÉDIA] página 5 pulada na primeira leitura e recuperada pela releitura"
+    assert r["linhas"] == 105 and r["paginas_recuperadas"] == [5]
+    assert r["paginas_sem_itens"] == [] and r["alertas_gerais"] == [recuperada]
+    assert r["itens_divergentes"] == []
+    assert DIVERGENCIA not in alertas(r, "JUC-01") + alertas(r, "CAL-01")
+    assert r["revisar"] == 9 + 1 and r["revisar_alta"] == 1     # MÉDIA não conta em alta
     assert r["releituras"] == 1 and r["paginas_relidas"] == [5]
     assert (r["tokens_entrada"], r["tokens_saida"]) == (2000, 6500)   # soma das duas chamadas
     assert r["custo_brl"] == pytest.approx(0.11)
     resumo = resumo_da_planilha(saida)
     assert resumo["Páginas escaneadas sem itens extraídos"] == "nenhuma"
     assert resumo["Releituras de página pela IA"] == "página 5"
+    assert resumo["Páginas puladas e recuperadas pela releitura"] == "MÉDIA: " + recuperada[8:]
+    assert resumo["Itens lidos em só uma das leituras"] == "nenhum"
 
 
 @pytest.mark.parametrize("releitura", [
@@ -147,7 +152,7 @@ def test_cal_01_pulado_na_pagina_escaneada_e_recuperado_com_alerta(monkeypatch, 
     r, saida = processar(tmp_path)
     assert chamadas == [5]
     assert r["linhas"] == 105
-    assert r["itens_divergentes"] == ["CAL-01 (página 5)"]
+    assert r["itens_divergentes"] == ["CAL-01 (página 5)"] and r["paginas_recuperadas"] == []
     assert DIVERGENCIA in alertas(r, "CAL-01") and DIVERGENCIA not in alertas(r, "JUC-01")
     assert r["revisar_alta"] == 1 + 2   # as duas linhas do CAL-01
     assert resumo_da_planilha(saida)["Itens lidos em só uma das leituras"] == \

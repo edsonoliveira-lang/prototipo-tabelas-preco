@@ -296,6 +296,10 @@ def alerta_pagina_sem_itens(pagina: int) -> str:
     return f"página {pagina} escaneada sem itens extraídos"
 
 
+def alerta_pagina_recuperada(pagina: int) -> str:
+    return f"página {pagina} pulada na primeira leitura e recuperada pela releitura"
+
+
 def alerta_pagina_nao_conferida(pagina: int) -> str:
     return f"página {pagina} escaneada sem segunda leitura (a releitura falhou); conferir com o PDF"
 
@@ -305,7 +309,8 @@ ALERTA_DIVERGENCIA = "item lido em só uma das leituras da página escaneada; co
 
 def marcar_divergencias(linhas: list[Linha], divergentes: set[tuple[int, str]]) -> None:
     """Alerta ALTA nas linhas de códigos que só uma das duas leituras da página
-    escaneada trouxe (a primeira leitura completa ou a releitura da página)."""
+    escaneada trouxe, quando as duas trouxeram itens (página pulada inteira e
+    recuperada tem alerta próprio, MÉDIA)."""
     for l in linhas:
         if (l.pagina, l.codigo) in divergentes:
             l.alertar("ALTA", ALERTA_DIVERGENCIA)
