@@ -147,6 +147,25 @@ multimodal com saída estruturada), Pydantic (contrato do JSON), openpyxl e pand
 (planilha e avaliação), pytest (testes).
 O código foi escrito com apoio do Claude (Anthropic).
 
+## Problemas conhecidos
+
+### Fluxo do Gmail: "expects the node's input data to contain a binary file 'attachment_0'"
+
+**Sintoma:** o nó **Extrair preços (API)** falha com *This operation expects the node's
+input data to contain a binary file 'attachment_0', but none was found*, embora o
+gatilho do Gmail tenha baixado o PDF.
+
+**Causa:** o nó **Configuração** (Set / Edit Fields, versão 3.4) só repassa os campos
+que define. Sem a opção *Include Binary File*, ele descarta o anexo recebido do
+gatilho, e o nó seguinte não encontra o arquivo.
+
+**Solução:** a opção *Include Binary File* (`includeBinary`) fica ligada no nó
+**Configuração**. Além disso, o fluxo não depende mais da posição do anexo: o nó
+**Escolher anexo PDF** pega o primeiro anexo cujo nome termina em `.pdf` (ignorando,
+por exemplo, imagens de assinatura) e o entrega à API no campo `pdf`. Se o e-mail não
+tiver PDF, o nó **Tem PDF?** desvia para **Avisar falha**, que informa ao revisor o
+motivo "e-mail sem PDF".
+
 ## Próximos passos para produção
 
 1. Comparar com a tabela anterior do mesmo fornecedor e destacar variações acima de X%.

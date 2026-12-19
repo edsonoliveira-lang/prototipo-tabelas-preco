@@ -47,7 +47,9 @@
             }
           ]
         },
-        "options": {}
+        "options": {
+          "includeBinary": true
+        }
       },
       "id": "65fee0e5-ea19-4ab5-b2a0-6baf72f7cda4",
       "name": "Configuração",
@@ -55,6 +57,52 @@
       "typeVersion": 3.4,
       "position": [
         220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pega o primeiro anexo cujo nome termina em .pdf, ignorando imagens de\n// assinatura e outros anexos. O PDF segue no campo binário \"pdf\".\nreturn $input.all().map((item, i) => {\n  const anexos = item.binary ?? {};\n  const chave = Object.keys(anexos).find(\n    (k) => (anexos[k].fileName ?? '').toLowerCase().endsWith('.pdf')\n  );\n  if (!chave) {\n    return { json: { ...item.json, tem_pdf: false, motivo: 'e-mail sem PDF' }, pairedItem: i };\n  }\n  return {\n    json: { ...item.json, tem_pdf: true, anexo_pdf: anexos[chave].fileName },\n    binary: { pdf: anexos[chave] },\n    pairedItem: i,\n  };\n});"
+      },
+      "id": "2e6b4c1d-9a3f-4d7e-8b52-c1f0a6d3e984",
+      "name": "Escolher anexo PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "8f1c2a7e-4b3d-4e6a-9c5f-0d2b7e1a3c46",
+              "leftValue": "={{ $json.tem_pdf }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6a9d3f2b-1c4e-4a8b-b7d0-5e3c9f1a2b67",
+      "name": "Tem PDF?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
         0
       ]
     },
@@ -71,7 +119,7 @@
             {
               "parameterType": "formBinaryData",
               "name": "arquivo",
-              "inputDataFieldName": "attachment_0"
+              "inputDataFieldName": "pdf"
             }
           ]
         },
@@ -84,7 +132,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        440,
+        880,
         0
       ],
       "retryOnFail": true,
@@ -107,7 +155,7 @@
       "type": "n8n-nodes-base.convertToFile",
       "typeVersion": 1.1,
       "position": [
-        660,
+        1100,
         0
       ]
     },
@@ -132,7 +180,7 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        880,
+        1320,
         0
       ]
     },
@@ -152,7 +200,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1100,
+        1540,
         0
       ],
       "disabled": true
@@ -162,7 +210,7 @@
         "sendTo": "={{ $('Configuração').item.json.email_revisor }}",
         "subject": "=[FALHA] Tabela de preços não processada: {{ $('Nova tabela no e-mail').item.json.subject }}",
         "emailType": "text",
-        "message": "=Não foi possível processar a tabela recebida por e-mail.\n\nE-mail: {{ $('Nova tabela no e-mail').item.json.subject }}\nRemetente: {{ $('Nova tabela no e-mail').item.json.from?.text ?? $('Nova tabela no e-mail').item.json.from }}\nMotivo: {{ $json.error?.message ?? $json.message ?? JSON.stringify($json) }}\n\nA API foi chamada 3 vezes. Confira se o serviço está no ar ({{ $('Configuração').item.json.api_url }}/saude) e processe a tabela manualmente se necessário.",
+        "message": "=Não foi possível processar a tabela recebida por e-mail.\n\nE-mail: {{ $('Nova tabela no e-mail').item.json.subject }}\nRemetente: {{ $('Nova tabela no e-mail').item.json.from?.text ?? $('Nova tabela no e-mail').item.json.from }}\nMotivo: {{ $json.motivo ?? $json.error?.message ?? $json.message ?? JSON.stringify($json) }}\n\n{{ $json.motivo ? 'O e-mail não tem anexo com nome terminado em .pdf. Peça ao fornecedor a tabela em PDF.' : 'A API foi chamada 3 vezes. Confira se o serviço está no ar (' + $('Configuração').item.json.api_url + '/saude) e processe a tabela manualmente se necessário.' }}",
         "options": {}
       },
       "id": "5b0f2f7e-3c55-4c1e-9a43-7d0d3f8f2a10",
@@ -170,14 +218,14 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        660,
-        220
+        1100,
+        240
       ]
     },
     {
       "parameters": {
-        "content": "## Credenciais\n**Extrair preços (API)**: Header Auth com Name `Authorization` e Value `Bearer <API_TOKEN>`.\n**Gmail** (gatilho, envio e aviso de falha): OAuth2 do Gmail.\n\nA API no plano gratuito do Render dorme após 15 min: a primeira chamada leva cerca de 1 min (timeout de 180 s e até 3 tentativas). Se falhar, o revisor recebe o aviso de falha.",
-        "height": 220,
+        "content": "## Credenciais\n**Extrair preços (API)**: Header Auth com Name `Authorization` e Value `Bearer <API_TOKEN>`.\n**Gmail** (gatilho, envio e aviso de falha): OAuth2 do Gmail.\n\nA API no plano gratuito do Render dorme após 15 min: a primeira chamada leva cerca de 1 min (timeout de 180 s e até 3 tentativas). Se falhar, o revisor recebe o aviso de falha.\n\nO fluxo usa o primeiro anexo com nome terminado em .pdf; e-mail sem PDF também gera o aviso de falha.",
+        "height": 260,
         "width": 420
       },
       "id": "c1a7d9e2-6b3f-4f0a-8e21-0f4b9d6a3c55",
@@ -206,7 +254,7 @@
       "main": [
         [
           {
-            "node": "Extrair preços (API)",
+            "node": "Escolher anexo PDF",
             "type": "main",
             "index": 0
           }
@@ -247,6 +295,35 @@
         [
           {
             "node": "Aviso por WhatsApp (opcional)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escolher anexo PDF": {
+      "main": [
+        [
+          {
+            "node": "Tem PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem PDF?": {
+      "main": [
+        [
+          {
+            "node": "Extrair preços (API)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar falha",
             "type": "main",
             "index": 0
           }
