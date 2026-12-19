@@ -6,7 +6,49 @@ Lê a tabela de preços de um fornecedor em PDF, em qualquer layout, e gera uma
 planilha com **produto, variação e preço**, já com erratas e promoções aplicadas e
 com as linhas duvidosas separadas para conferência humana.
 
-## Como funciona
+| | |
+|---|---|
+| API publicada | https://extrator-tabelas-preco.onrender.com (`GET /saude`, `POST /extrair` com token) |
+| Acerto no PDF de exemplo | **105 de 105 preços (100%)** em 3 leituras independentes da IA |
+| Custo medido | **R$ 0,09 a R$ 0,13 por tabela** (`gemini-3.5-flash-lite`) |
+| Tempo por tabela | 14 a 24 s |
+| Entregável | [`saida/tabela_27_precos.xlsx`](saida/tabela_27_precos.xlsx), gerada pela API publicada |
+
+**Divisão de papéis:** a IA lê (o trabalho repetitivo que hoje é digitado), as
+regras decidem (de forma auditável) e a pessoa confere só as exceções.
+
+## Arquitetura
+
+```
+                       ┌──────────────────── n8n Cloud ────────────────────┐
+ E-mail do fornecedor  │ Gmail (marcador tabelas-de-preco)                 │
+ com o PDF ───────────►│   → escolhe o anexo .pdf ─┐                       │
+                       │                           ├─► POST /extrair ──────┼──┐
+ Demonstração ao vivo  │ Webhook (Header Auth) ────┘   (Bearer token,      │  │
+ (curl com o PDF) ────►│                               180 s, 3 tentativas)│  │
+                       │   ◄── planilha + resumo ──────────────────────────┼──┤
+                       │ → e-mail ao revisor [REVISAR n] / [OK]            │  │
+                       │ → avisos [SEM PDF] e [FALHA]                      │  │
+                       │ → resposta .xlsx ao webhook                       │  │
+                       └───────────────────────────────────────────────────┘  │
+                                                                              │
+              ┌──────────── API FastAPI (Docker, Render) ◄───────────────────┘
+              │ 1. pdfplumber: camada de texto e páginas escaneadas
+              │ 2. Gemini: transcreve todas as páginas num JSON com formato fixo
+              │ 3. regras.py: erratas, promoções, validações (sem IA)
+              │ 4. planilha .xlsx em base64 + resumo em JSON
+              └────────────────────────────────────────────────────────────
+```
+
+| Componente | Onde roda | Papel |
+|---|---|---|
+| Fluxo do Gmail (`n8n/fluxo_producao_gmail.json`) | n8n Cloud | Operação: e-mail do fornecedor até a planilha na caixa do revisor |
+| Fluxo de webhook (`n8n/fluxo_demo_webhook.json`) | n8n Cloud | Demonstração: POST com o PDF e resposta com o .xlsx |
+| API do extrator (`api.py`) | Render, plano gratuito, Docker | Leitura, regras e planilha; protegida por token |
+| IA | Google Gemini (`gemini-3.5-flash-lite`) | Transcrição do PDF, inclusive páginas escaneadas |
+| Testes | GitHub Actions | `pytest` a cada push e pull request |
+
+### Como funciona a extração
 
 ```
 PDF do fornecedor
@@ -27,29 +69,26 @@ PDF do fornecedor
    └─► 4. Planilha (.xlsx)
           • Preços: tudo, com vigência, observação e alertas
           • Revisão: só as linhas que precisam de olho humano
-          • Resumo: contagens, cobertura e condições gerais do fornecedor
+          • Resumo: contagens, cobertura, custo e condições gerais do fornecedor
           • Correções lidas: erratas como a IA entendeu
 ```
 
-Em volta disso, um **fluxo n8n** automatiza a operação: o e-mail do fornecedor chega
-com o PDF, o n8n chama a API do extrator e envia a planilha para quem revisa, com o
-resumo do que precisa de atenção (e, opcionalmente, um aviso por WhatsApp).
-
-```
-Gmail (PDF anexo) ─► n8n ─► POST /extrair (FastAPI) ─► planilha ─► e-mail ao revisor
-                                                                  └► WhatsApp (opcional)
-```
-
-**Divisão de papéis:** a IA lê (o trabalho repetitivo que hoje é digitado), as
-regras decidem (de forma auditável) e a pessoa confere só as exceções.
-
 ## Resultado no PDF de exemplo
 
-| | |
-|---|---|
-| Linhas de preço geradas | 105 |
-| Aprovadas sem revisão | 96 |
-| Enviadas para revisão | 9 |
+Avaliação com `avaliar.py` contra `gabarito/gabarito_conferido.xlsx` (conferido à mão):
+
+| Leitura | Preços corretos | Faltando | A mais | Para revisão |
+|---|---|---|---|---|
+| Local (`extrair.py`) | 105/105 (100%) | 0 | 0 | 9 |
+| API publicada no Render | 105/105 (100%) | 0 | 0 | 9 |
+| Webhook do n8n Cloud → API | 105/105 (100%) | 0 | 0 | 9 |
+
+As 9 linhas enviadas para revisão não são erros de leitura: são casos que pedem decisão
+humana (errata aplicada, erro de digitação do fornecedor, página escaneada). Os erros
+de leitura da IA são cobertos por testes com erros simulados em
+`testes/test_regras.py`: valor trocado, item inventado e valor ilegível vão para a aba
+Revisão; item pulado não gera linha, e por isso é apontado em "códigos faltando" (aba
+Resumo, resposta da API e e-mail ao revisor).
 
 O que o protótipo tratou:
 
@@ -64,23 +103,78 @@ O que o protótipo tratou:
 | "sob consulta" e "—" | Situação SOB CONSULTA ou INDISPONÍVEL, sem preço |
 | Nome do produto só na primeira linha do grupo | IA repete o nome nas linhas seguintes |
 
-## Como rodar
+## Custos medidos
+
+Chamadas reais com o PDF de exemplo (5 páginas), em 18/12/2026, com
+`gemini-3.5-flash-lite` (US$ 0,30 por milhão de tokens de entrada e US$ 2,50 de saída;
+cotação de R$ 5,50):
+
+| Chamada | Tokens de entrada | Tokens de saída | Tempo | Custo |
+|---|---|---|---|---|
+| API no Render | 2.986 | 8.983 | 23,7 s | US$ 0,0234 (R$ 0,128) |
+| API no Render | 2.986 | 6.100 | 13,7 s | US$ 0,0162 (R$ 0,089) |
+| Webhook n8n → API | 2.986 | 6.100 | 20,2 s | US$ 0,0162 (R$ 0,089) |
+
+- Quase todo o custo vem dos tokens de saída, que incluem o raciocínio do modelo e
+  variam de uma execução para outra.
+- Projeção: 100 tabelas por mês custam cerca de **R$ 9 a R$ 13** de IA.
+- Infraestrutura da demonstração: Render no plano gratuito e n8n Cloud em período de
+  teste. Em produção, os dois precisam de planos pagos (ver
+  [O que falta para produção](#o-que-falta-para-produção-real-na-empresa)).
+- Cada leitura registra tokens e custo na aba Resumo, na resposta da API e no log.
+  Os preços do modelo são ajustáveis por `PRECO_ENTRADA_USD_1M`,
+  `PRECO_SAIDA_USD_1M` e `COTACAO_USD_BRL`.
+
+O modelo é configurável por `GEMINI_MODEL`. Para comparar o acerto, dá para usar o
+`gemini-3.5-flash` (US$ 1,50 de entrada e US$ 9,00 de saída por milhão de tokens),
+ajustando também os preços acima. Para usar outro provedor (Claude, GPT, modelo
+local), basta reescrever `llm.py`.
+
+## API publicada
+
+Base: `https://extrator-tabelas-preco.onrender.com`
+
+| Endpoint | Autenticação | Resposta |
+|---|---|---|
+| `GET /saude` | Nenhuma | Status, versão, commit publicado, modo e modelo de IA |
+| `POST /extrair` (multipart, campo `arquivo`) | `Authorization: Bearer <API_TOKEN>` | Resumo em JSON e a planilha em `planilha_base64` |
+
+```bash
+curl -s https://extrator-tabelas-preco.onrender.com/saude
+
+curl -s --max-time 180 -H "Authorization: Bearer $TOKEN" \
+  -F "arquivo=@exemplo/Case_IA_Tabela_de_Precos_Exemplo.pdf" \
+  https://extrator-tabelas-preco.onrender.com/extrair
+```
+
+Regras de proteção:
+
+- Com IA ligada (`MODO_MOCK` diferente de `1`), a API **não inicia** sem `API_TOKEN`;
+  token errado ou ausente recebe 401.
+- **Uma extração por vez**, para controlar o custo: uma segunda chamada durante uma
+  extração recebe 429 com `Retry-After: 30`.
+- PDF de até 20 MB; arquivo que não é PDF recebe 415.
+- A leitura roda fora do laço de eventos, então o `/saude` continua respondendo
+  durante extrações longas.
+- No plano gratuito do Render, o serviço dorme após 15 minutos sem uso e a primeira
+  chamada leva cerca de 1 minuto.
+
+## Como rodar localmente
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 
-# chave gratuita em https://aistudio.google.com/apikey
-export GEMINI_API_KEY="sua-chave"
+cp .env.example .env    # preencha GEMINI_API_KEY (https://aistudio.google.com/apikey)
 
+# leitura com IA
 python extrair.py exemplo/Case_IA_Tabela_de_Precos_Exemplo.pdf \
     --saida saida/tabela_27_precos.xlsx --salvar-json saida/leitura_ia.json
 
-# mede a precisão da IA contra o gabarito conferido
+# precisão contra o gabarito conferido
 python avaliar.py gabarito/gabarito_conferido.xlsx saida/tabela_27_precos.xlsx
 
-# testes das regras com erros simulados da IA (item pulado, valor trocado,
-# item inventado, valor ilegível)
+# testes (não chamam a IA)
 python -m pytest testes -q
 ```
 
@@ -88,64 +182,85 @@ Sem chave de API, dá para rodar o fluxo inteiro com uma leitura gravada:
 
 ```bash
 python extrair.py exemplo/Case_IA_Tabela_de_Precos_Exemplo.pdf --mock fixtures/leitura_manual_exemplo.json
+MODO_MOCK=1 uvicorn api:app --port 8000      # API em modo demonstração, sem IA
 ```
 
-### API e fluxo n8n
+Variáveis de ambiente (modelo em `.env.example`; o `.env` nunca vai para o git):
+
+| Variável | Uso |
+|---|---|
+| `GEMINI_API_KEY` | Chave da IA |
+| `GEMINI_MODEL` | Modelo (padrão `gemini-3.5-flash-lite`) |
+| `API_TOKEN` | Token exigido em `/extrair`; obrigatório com IA ligada |
+| `MODO_MOCK` | `1` usa a leitura gravada, sem IA |
+| `PRECO_ENTRADA_USD_1M`, `PRECO_SAIDA_USD_1M`, `COTACAO_USD_BRL` | Cálculo de custo |
+
+## Publicação
+
+- **Render:** o `render.yaml` descreve o serviço (Docker, plano gratuito, health check
+  em `/saude`). No painel: *New › Blueprint*, escolher este repositório e informar
+  `GEMINI_API_KEY` e `API_TOKEN`, que ficam fora do arquivo (`sync: false`). Cada push
+  no `main` publica uma nova versão; o `/saude` mostra o commit em produção.
+- **Docker:** `python:3.12-slim`, usuário sem privilégios, só os arquivos da API e
+  dependências de produção (`requirements.txt`). Desenvolvimento usa
+  `requirements-dev.txt`.
+- **GitHub Actions:** `.github/workflows/testes.yml` roda o `pytest` em Python 3.12.
+
+## Fluxos n8n
+
+Importação: no n8n, criar um workflow, menu **⋯** ao lado do nome, **Import from
+File** e escolher o JSON da pasta `n8n/`. Nenhum JSON traz token ou credencial; as
+credenciais são escolhidas depois de importar.
+
+Credenciais usadas (tipo **Header Auth**, com Name `Authorization`):
+
+| Credencial | Value | Usada em |
+|---|---|---|
+| API Extrator | `Bearer <API_TOKEN do Render>` | Nó **Extrair preços (API)** dos dois fluxos |
+| Webhook demo | `Bearer <token da demonstração>` | Nó **Receber PDF** do fluxo de webhook |
+
+### Demonstração por webhook (`fluxo_demo_webhook.json`)
+
+**Receber PDF** (Webhook com Header Auth) → **Extrair preços (API)** → **Planilha em
+arquivo** → **Responder com a planilha** (.xlsx). O resumo vem nos cabeçalhos
+`X-Linhas`, `X-Aprovadas`, `X-Revisar`, `X-Revisar-Alta`, `X-Custo-BRL` e
+`X-Segundos`. Se a API falhar, a resposta é 424 com o motivo em JSON.
 
 ```bash
-uvicorn api:app --host 0.0.0.0 --port 8000      # com GEMINI_API_KEY definida
-MODO_MOCK=1 uvicorn api:app --port 8000          # demonstração sem IA
-
-curl -F "arquivo=@exemplo/Case_IA_Tabela_de_Precos_Exemplo.pdf" http://localhost:8000/extrair
+curl -s https://extrator-tabelas-preco.onrender.com/saude      # acorda a API antes
+curl -s --max-time 180 -D - -o saida/demo_webhook.xlsx \
+  -H "Authorization: Bearer $TOKEN_DEMO" \
+  -F "arquivo=@exemplo/Case_IA_Tabela_de_Precos_Exemplo.pdf" \
+  "https://<sua-instancia>.app.n8n.cloud/webhook/tabela-precos"
 ```
 
-No n8n, importe os arquivos da pasta `n8n/` (menu *Import from File*):
+O workflow precisa estar publicado (**Publish**) para a URL de produção responder.
 
-- `fluxo_demo_local.json`: lê o PDF do disco, chama a API e salva a planilha. Ajuste
-  os caminhos no nó **Configuração** e clique em *Execute workflow*.
-- `fluxo_producao_gmail.json`: monitora a etiqueta `tabelas-de-preco` do Gmail, chama
-  a API e envia a planilha ao revisor com o resumo no corpo do e-mail. Exige
-  credencial do Gmail no n8n. O nó de WhatsApp (Evolution API) vem desativado.
+### Operação pelo Gmail (`fluxo_producao_gmail.json`)
 
-Se o n8n roda em Docker, troque `localhost` por `host.docker.internal` no nó
-**Configuração**. Para exigir autenticação na API, defina `API_TOKEN` e envie o
-cabeçalho `Authorization: Bearer <token>` no nó HTTP.
+**Nova tabela no e-mail** (a cada 10 min) → **Configuração** → **Escolher anexo PDF**
+→ **Tem PDF?** → **Extrair preços (API)** → **Planilha em arquivo** → **Enviar para
+revisão** → **Marcar como processado** → **Marcar como lido**.
 
-### Custo
+Configuração depois de importar:
 
-Cada leitura registra tokens e custo estimado (aba Resumo, resposta da API e log).
-Preços padrão do `gemini-3.5-flash-lite`: US$ 0,30 por milhão de tokens de entrada e
-US$ 2,50 de saída; ajustáveis por `PRECO_ENTRADA_USD_1M`, `PRECO_SAIDA_USD_1M` e
-`COTACAO_USD_BRL`.
+1. Credencial do Gmail (OAuth2, botão *Sign in with Google*) nos nós do Gmail;
+   credencial API Extrator no nó **Extrair preços (API)**.
+2. No nó **Configuração**, o e-mail do revisor em `email_revisor`.
+3. No Gmail, criar os marcadores `tabelas-de-preco` e `tabelas-processadas`; no nó
+   **Marcar como processado**, selecionar `tabelas-processadas`.
+4. Testar: e-mail com o PDF, marcador `tabelas-de-preco`, não lido; no n8n, **Fetch
+   Test Event** e **Execute workflow**. Deve chegar `[REVISAR 9] Tabela 27 Oficina
+   Modelo Móveis` com a planilha anexa. Depois, **Publish**.
 
-O modelo pode ser trocado com `GEMINI_MODEL` (padrão `gemini-3.5-flash-lite`). Para
-comparar o acerto, dá para usar o `gemini-3.5-flash` (US$ 1,50 de entrada e US$ 9,00 de
-saída por milhão de tokens), ajustando também `PRECO_ENTRADA_USD_1M` e
-`PRECO_SAIDA_USD_1M`. Para usar outro provedor (Claude, GPT, modelo local), basta
-reescrever `llm.py`.
+O nó de WhatsApp (Evolution API) vem desativado e também usa credencial Header Auth.
 
-## Arquivos
+### Demonstração local (`fluxo_demo_local.json`)
 
-| Arquivo | Papel |
-|---|---|
-| `extrair.py` | Linha de comando e geração da planilha |
-| `api.py` | API (FastAPI) chamada pelo n8n |
-| `n8n/` | Fluxos n8n para importar (demonstração e produção) |
-| `llm.py` | Chamada à IA e prompt |
-| `schema.py` | Formato de saída exigido da IA |
-| `regras.py` | Erratas, promoções, validações e cobertura |
-| `avaliar.py` | Precisão contra gabarito |
-| `testes/` | Testes com erros simulados da IA |
-| `fixtures/` | Leitura gravada do PDF de exemplo |
-| `gabarito/` | Planilha conferida manualmente |
-
-## Ferramentas
-
-n8n (orquestração: e-mail, chamada à API, envio para revisão), FastAPI (API do
-extrator), Python 3, pdfplumber (camada de texto), Google Gemini via `google-genai` (leitura
-multimodal com saída estruturada), Pydantic (contrato do JSON), openpyxl e pandas
-(planilha e avaliação), pytest (testes).
-O código foi escrito com apoio do Claude (Anthropic).
+Lê o PDF do disco, chama a API e salva a planilha. Serve só para n8n instalado na
+própria máquina, porque o n8n Cloud não acessa o disco local. Ajuste os caminhos e a
+`api_url` no nó **Configuração** (com n8n em Docker, use `host.docker.internal` no
+lugar de `localhost`).
 
 ## Problemas conhecidos
 
@@ -202,10 +317,72 @@ isso:
 marcadores pelo ID, que é diferente em cada conta, por isso ele não vem preenchido no
 JSON.
 
-## Próximos passos para produção
+### Webhook: erro 502 virava página da Cloudflare
 
-1. Comparar com a tabela anterior do mesmo fornecedor e destacar variações acima de X%.
-2. Cruzar o código do fornecedor com o código interno do produto (de-para).
-3. Tela de revisão com o PDF ao lado e botão de aprovar; cada aprovação vira gabarito.
-4. Entrada automática (caixa de e-mail ou pasta) e saída direto no ERP após aprovação.
-5. Painel de indicadores: tempo por tabela, % aprovado sem revisão, erros pegos na revisão.
+O n8n Cloud fica atrás da Cloudflare, que substitui respostas 502 pela página de erro
+dela, e o JSON com o motivo da falha se perdia. O nó **Responder com erro** responde
+**424** (*Failed Dependency*), que chega intacto a quem chamou.
+
+### Primeira chamada lenta
+
+No plano gratuito do Render, a API dorme após 15 minutos sem uso. A primeira chamada
+acorda o serviço (cerca de 1 minuto). Os fluxos usam timeout de 180 s e novas
+tentativas; antes de uma apresentação, chame o `/saude`. No webhook, a Cloudflare do
+n8n Cloud encerra a espera em cerca de 100 s, então acordar a API antes evita falha.
+
+## O que falta para produção real na empresa
+
+1. **De-para com o código interno.** O fornecedor usa os próprios códigos (`JAT-01`).
+   Falta uma tabela de equivalência com o código do produto no cadastro da empresa,
+   mantida na revisão: item sem correspondência vai para a aba Revisão.
+2. **Integração com o ERP.** Hoje a saída é uma planilha. Em produção, depois da
+   aprovação, os preços entram no ERP por API ou importação, com vigência de início e
+   fim, e com registro de quem aprovou.
+3. **Comparação com a tabela anterior.** Guardar o histórico por fornecedor e destacar
+   variações acima de um limite (por exemplo, 15%), itens novos e itens que sumiram.
+   Isso pega erros que as regras atuais não veem, como um preço plausível mas trocado.
+4. **Tela de revisão.** Substituir a aba Revisão por uma tela com o PDF ao lado de cada
+   linha duvidosa e botões de aprovar ou corrigir. Cada revisão aprovada vira gabarito,
+   e o `avaliar.py` passa a medir o acerto por fornecedor ao trocar de modelo ou prompt.
+5. **LGPD e segurança da informação.**
+   - Tabelas de preço são dados comerciais, mas os e-mails trazem dados pessoais dos
+     contatos dos fornecedores (nome, e-mail, assinatura). Definir base legal,
+     finalidade e prazo de retenção.
+   - O n8n guarda o conteúdo das execuções (inclusive anexos e cabeçalhos): configurar
+     a retenção e apagar execuções antigas.
+   - Google, Render e n8n processam dados fora do Brasil: avaliar a transferência
+     internacional e os contratos de tratamento de dados com cada um.
+   - Usar o Gemini em plano pago, conferindo nos termos que o conteúdo enviado não é
+     usado para treinar modelos.
+   - Guardar tokens e chaves num cofre de segredos, com troca periódica e acesso
+     restrito.
+6. **Infraestrutura de produção.** Plano pago no Render (sem a pausa por inatividade)
+   e no n8n; fila para processar várias tabelas sem esbarrar no limite de uma extração
+   por vez; monitoramento e alertas de falha, custo e volume; caixa de e-mail própria
+   para receber as tabelas.
+7. **Mais fornecedores.** Montar um gabarito para cada novo layout e acompanhar o
+   acerto por fornecedor antes de reduzir a revisão humana.
+
+## Arquivos
+
+| Arquivo | Papel |
+|---|---|
+| `api.py` | API (FastAPI) chamada pelo n8n |
+| `extrair.py` | Linha de comando e geração da planilha |
+| `llm.py` | Chamada à IA, prompt e cálculo de custo |
+| `schema.py` | Formato de saída exigido da IA |
+| `regras.py` | Erratas, promoções, validações e cobertura |
+| `avaliar.py` | Precisão contra gabarito |
+| `n8n/` | Fluxos n8n para importar (Gmail, webhook e local) |
+| `testes/` | Testes da API, das regras (erros simulados da IA) e dos fluxos n8n |
+| `fixtures/` | Leitura gravada do PDF de exemplo |
+| `gabarito/` | Planilha conferida manualmente |
+| `saida/tabela_27_precos.xlsx` | Planilha entregável, gerada pela API publicada |
+| `Dockerfile`, `render.yaml` | Imagem e publicação no Render |
+| `.github/workflows/testes.yml` | Testes automáticos |
+| `docs/ferramentas.md` | Resumo das ferramentas usadas |
+
+## Ferramentas
+
+Resumo em [`docs/ferramentas.md`](docs/ferramentas.md). O código foi escrito com apoio
+do Claude (Anthropic).
