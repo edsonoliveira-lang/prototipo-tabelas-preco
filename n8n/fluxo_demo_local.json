@@ -25,13 +25,13 @@
             {
               "id": "38917cca-30b0-4696-93e2-419d14cf8272",
               "name": "pdf_path",
-              "value": "/home/edson/projetos/prototipo-tabelas-preco/exemplo/Case_IA_Tabela_de_Precos_Exemplo.pdf",
+              "value": "/caminho/do/repositorio/exemplo/Case_IA_Tabela_de_Precos_Exemplo.pdf",
               "type": "string"
             },
             {
               "id": "eee41ad7-43f2-49ee-82af-2c68ad5bb5e4",
               "name": "pasta_saida",
-              "value": "/home/edson/projetos/prototipo-tabelas-preco/saida",
+              "value": "/caminho/do/repositorio/saida",
               "type": "string"
             }
           ]
