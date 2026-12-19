@@ -57,7 +57,8 @@ PDF do fornecedor
    │
    ├─► 2. IA (Gemini): transcreve TODAS as páginas, inclusive as escaneadas,
    │      num JSON com formato fixo (schema.py). Só transcreve: não corrige,
-   │      não calcula, não aplica errata.
+   │      não calcula, não aplica errata. Página escaneada que voltar sem itens
+   │      é relida sozinha numa segunda chamada.
    │
    ├─► 3. Regras determinísticas (regras.py), sem IA:
    │      • aplica erratas, descontinuações e promoções com data
@@ -65,6 +66,7 @@ PDF do fornecedor
    │      • confere se todos os códigos do PDF foram extraídos (e nenhum inventado)
    │      • detecta valor fora do padrão do produto e grades fora de ordem
    │      • marca páginas escaneadas para conferência
+   │      • alerta ALTA para página escaneada sem nenhum item extraído
    │
    └─► 4. Planilha (.xlsx)
           • Preços: tudo, com vigência, observação e alertas
@@ -88,14 +90,16 @@ humana (errata aplicada, erro de digitação do fornecedor, página escaneada). 
 de leitura da IA são cobertos por testes com erros simulados em
 `testes/test_regras.py`: valor trocado, item inventado e valor ilegível vão para a aba
 Revisão; item pulado não gera linha, e por isso é apontado em "códigos faltando" (aba
-Resumo, resposta da API e e-mail ao revisor).
+Resumo, resposta da API e e-mail ao revisor). Página escaneada pulada inteira é
+apontada em "páginas sem itens" (ver
+[Página escaneada pulada pela IA](#página-escaneada-pulada-pela-ia)).
 
 O que o protótipo tratou:
 
 | Situação no PDF | Tratamento |
 |---|---|
 | Dois layouts (matriz por grade e lista pontilhada) | IA normaliza para o mesmo formato |
-| Página 5 escaneada | IA lê por visão; linhas marcadas para conferência |
+| Página 5 escaneada | IA lê por visão; linhas marcadas para conferência. Se a página vier sem itens, é relida sozinha e, persistindo, vira alerta ALTA |
 | Errata: Cambará couro impresso 7.490, correto 7.940 | Regra aplica 7.940 e registra o valor original |
 | Jatobá 3 lugares Grade 2 = 1.389,00 (erro do fornecedor) | Mantém o valor impresso e marca revisão de prioridade alta |
 | Banqueta Alecrim: 1.390 em promoção até 31/01, depois 1.650 | Duas linhas com vigências diferentes |
@@ -233,7 +237,8 @@ Credenciais usadas (tipo **Header Auth**, com Name `Authorization`):
 **Receber PDF** (Webhook com Header Auth) → **Extrair preços (API)** → **Planilha em
 arquivo** → **Responder com a planilha** (.xlsx). O resumo vem nos cabeçalhos
 `X-Linhas`, `X-Aprovadas`, `X-Revisar`, `X-Revisar-Alta`, `X-Custo-BRL`,
-`X-Segundos`, `X-Modelo-Usado` e `X-Tentativas`. Se a API falhar, a resposta é 424
+`X-Segundos`, `X-Modelo-Usado`, `X-Tentativas`, `X-Paginas-Sem-Itens` e
+`X-Releituras`. Se a API falhar, a resposta é 424
 com o motivo em JSON (campo `detalhe`).
 
 ```bash
@@ -326,6 +331,37 @@ isso:
 `tabelas-processadas` e selecione-o no nó **Marcar como processado**. O Gmail aplica
 marcadores pelo ID, que é diferente em cada conta, por isso ele não vem preenchido no
 JSON.
+
+### Página escaneada pulada pela IA
+
+**Sintoma:** em 19/12/2026, um teste pelo webhook com `gemini-3.5-flash-lite` (1
+tentativa) devolveu 98 linhas em vez de 105. A IA pulou a página 5 inteira
+(escaneada, com JUC-01 e CAL-01) e nada alertou.
+
+**Causa:**
+- A saída do modelo **varia entre chamadas, mesmo com `temperature` 0**. Com o mesmo
+  PDF e o mesmo prompt, as leituras anteriores trouxeram a página 5, e esta não. Por
+  isso, a verificação não pode depender só da IA.
+- A verificação de cobertura compara os códigos extraídos com os códigos achados na
+  camada de texto do PDF. Página escaneada não tem camada de texto, então ficava sem
+  verificação: era uma falha silenciosa.
+
+**Solução:**
+1. **Regra determinística** (`regras.paginas_escaneadas_sem_itens`): toda página
+   escaneada sem nenhum item extraído vira alerta ALTA ("página N escaneada sem itens
+   extraídos").
+   - **Onde aparece:** na aba Resumo, em `paginas_sem_itens` e `alertas_gerais` na
+     resposta da API, no e-mail ao revisor e no cabeçalho `X-Paginas-Sem-Itens` do
+     webhook.
+   - **Contagem:** entra em `revisar` e `revisar_alta` mesmo sem linha de preço
+     associada, para o e-mail nunca sair como `[OK]` nesse caso.
+2. **Releitura automática:** cada página nessa situação é recortada do PDF
+   (`pypdfium2`, mantendo a imagem original) e enviada sozinha numa segunda chamada à
+   IA, com as mesmas novas tentativas e o mesmo modelo reserva. Os itens recuperados
+   entram na planilha com o número certo da página.
+   - **Registro:** `releituras` e `paginas_relidas`, na resposta, na aba Resumo e no
+     log. Tokens e custo da releitura somam no total.
+   - **Se a releitura falhar ou vier vazia:** o alerta ALTA continua.
 
 ### Gemini sobrecarregado (503 UNAVAILABLE)
 

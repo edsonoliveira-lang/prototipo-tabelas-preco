@@ -115,6 +115,14 @@
               {
                 "name": "X-Tentativas",
                 "value": "={{ $('Extrair preços (API)').item.json.tentativas }}"
+              },
+              {
+                "name": "X-Paginas-Sem-Itens",
+                "value": "={{ $('Extrair preços (API)').item.json.paginas_sem_itens.join(',') || 'nenhuma' }}"
+              },
+              {
+                "name": "X-Releituras",
+                "value": "={{ $('Extrair preços (API)').item.json.releituras }}"
               }
             ]
           }

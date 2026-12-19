@@ -37,6 +37,7 @@ def test_extrair_pdf(monkeypatch):
     j = r.json()
     assert (j["linhas"], j["revisar"]) == (105, 9)
     assert j["modelo_usado"] == "nenhum (leitura gravada)" and j["tentativas"] == 0
+    assert j["paginas_sem_itens"] == [] and j["releituras"] == 0
     wb = load_workbook(io.BytesIO(base64.b64decode(j["planilha_base64"])))
     assert wb.sheetnames[:2] == ["Preços", "Revisão"]
     resumo = {linha[0]: linha[1] for linha in wb["Resumo"].iter_rows(values_only=True)}

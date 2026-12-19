@@ -217,3 +217,15 @@ def test_motivo_sem_detail_usa_a_mensagem_do_erro():
     expressao = expressao_motivo(nos["Avisar falha"]["parameters"]["message"])
     assert avaliar_motivo(expressao, {"error": {"message": "timeout of 180000ms exceeded"}}) \
         == "timeout of 180000ms exceeded"
+
+
+def test_paginas_sem_itens_aparecem_no_webhook_e_no_email():
+    webhook = carregar(PASTA / "fluxo_demo_webhook.json")
+    resposta = next(n for n in webhook["nodes"] if n["name"] == "Responder com a planilha")
+    cabecalhos = {e["name"]: e["value"] for e in
+                  resposta["parameters"]["options"]["responseHeaders"]["entries"]}
+    assert "paginas_sem_itens" in cabecalhos["X-Paginas-Sem-Itens"]
+    assert "releituras" in cabecalhos["X-Releituras"]
+    _, nos = nos_gmail()
+    mensagem = nos["Enviar para revisão"]["parameters"]["message"]
+    assert "Páginas escaneadas sem itens extraídos" in mensagem and "paginas_sem_itens" in mensagem

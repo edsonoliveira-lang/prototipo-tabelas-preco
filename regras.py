@@ -240,3 +240,18 @@ def cobertura(linhas: list[Linha], texto_por_pagina: dict[int, str], origem_por_
         "extraidos_sem_estar_no_texto": sorted(lidos_texto - no_texto),
         "paginas_escaneadas": sorted(p for p, o in origem_por_pagina.items() if o == "escaneado"),
     }
+
+
+def paginas_escaneadas_sem_itens(ext: Extracao, origem_por_pagina: dict[int, str]) -> list[int]:
+    """Páginas escaneadas (sem camada de texto) que não geraram nenhum item.
+
+    A cobertura acima só confere códigos achados no texto do PDF, então uma página
+    escaneada pulada pela IA passaria sem aviso. Cada página devolvida aqui vira
+    alerta ALTA, mesmo sem linha de preço associada.
+    """
+    com_itens = {item.pagina for item in ext.itens}
+    return sorted(p for p, o in origem_por_pagina.items() if o == "escaneado" and p not in com_itens)
+
+
+def alerta_pagina_sem_itens(pagina: int) -> str:
+    return f"página {pagina} escaneada sem itens extraídos"

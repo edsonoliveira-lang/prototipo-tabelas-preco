@@ -78,6 +78,14 @@ Regras:
 7. Não invente itens. Se algo estiver ilegível, use preco_texto = "ILEGÍVEL".
 """
 
+# Releitura de uma página escaneada que veio sem itens na leitura completa.
+PROMPT_PAGINA = PROMPT + """
+ATENÇÃO: este PDF contém UMA ÚNICA página, recortada da página {pagina} da tabela
+original. Ela é escaneada (imagem). Transcreva todos os itens e preços dela, com
+"pagina" = {pagina}. No cabeçalho, preencha o fornecedor se ele aparecer na página;
+senão, use "não informado".
+"""
+
 
 def calcular_custo(tokens_entrada: int, tokens_saida: int, reserva: bool = False) -> dict:
     preco_entrada = PRECO_ENTRADA_RESERVA_USD if reserva else PRECO_ENTRADA_USD
@@ -86,14 +94,14 @@ def calcular_custo(tokens_entrada: int, tokens_saida: int, reserva: bool = False
     return {"custo_usd": round(usd, 5), "custo_brl": round(usd * COTACAO_USD_BRL, 4)}
 
 
-def _chamar(cliente, modelo: str, pdf_bytes: bytes):
+def _chamar(cliente, modelo: str, pdf_bytes: bytes, prompt: str):
     from google.genai import types
 
     return cliente.models.generate_content(
         model=modelo,
         contents=[
             types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
-            PROMPT,
+            prompt,
         ],
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -115,7 +123,7 @@ def _erro_definitivo(erro, modelo: str, variavel: str) -> Exception:
     return erro
 
 
-def _gerar_com_novas_tentativas(cliente, pdf_bytes: bytes, modelo: str, reserva: str):
+def _gerar_com_novas_tentativas(cliente, pdf_bytes: bytes, prompt: str, modelo: str, reserva: str):
     """Chama o modelo principal até TENTATIVAS_PRINCIPAL vezes e, se ele seguir
     sobrecarregado, o reserva uma vez. Devolve (resposta, modelo_usado, tentativas)."""
     from google.genai import errors
@@ -128,7 +136,7 @@ def _gerar_com_novas_tentativas(cliente, pdf_bytes: bytes, modelo: str, reserva:
         if tentativa > 1:
             dormir(ESPERAS_S[min(tentativa - 2, len(ESPERAS_S) - 1)])
         try:
-            resposta = _chamar(cliente, modelo_atual, pdf_bytes)
+            resposta = _chamar(cliente, modelo_atual, pdf_bytes, prompt)
         except errors.APIError as erro:
             if erro.code not in CODIGOS_TRANSITORIOS:
                 definitivo = _erro_definitivo(erro, modelo_atual, variavel)
@@ -146,20 +154,15 @@ def _gerar_com_novas_tentativas(cliente, pdf_bytes: bytes, modelo: str, reserva:
     raise ErroIASobrecarregada(MENSAGEM_SOBRECARGA) from ultimo
 
 
-def extrair_com_ia(caminho_pdf: str, modelo: str = MODELO_PADRAO,
-                   reserva: str = MODELO_RESERVA) -> tuple[Extracao, dict]:
-    """Retorna a transcrição e o uso (modelo, tentativas, tokens e custo) da chamada."""
+def _ler(pdf_bytes: bytes, prompt: str, modelo: str, reserva: str) -> tuple[Extracao, dict]:
     from google import genai
 
     if not os.getenv("GEMINI_API_KEY") and not os.getenv("GOOGLE_API_KEY"):
         raise ErroIA("Defina GEMINI_API_KEY no arquivo .env (veja o .env.example).")
 
-    with open(caminho_pdf, "rb") as f:
-        pdf_bytes = f.read()
-
     cliente = genai.Client()
     resposta, modelo_usado, tentativas = _gerar_com_novas_tentativas(
-        cliente, pdf_bytes, modelo, reserva)
+        cliente, pdf_bytes, prompt, modelo, reserva)
 
     # Validação local do JSON: se o modelo fugir do formato, o erro aparece aqui.
     extracao = Extracao.model_validate_json(resposta.text)
@@ -171,4 +174,40 @@ def extrair_com_ia(caminho_pdf: str, modelo: str = MODELO_PADRAO,
     uso = {"modelo": modelo_usado, "modelo_usado": modelo_usado, "tentativas": tentativas,
            "tokens_entrada": entrada, "tokens_saida": saida,
            **calcular_custo(entrada, saida, reserva=modelo_usado != modelo)}
+    return extracao, uso
+
+
+def extrair_com_ia(caminho_pdf: str, modelo: str = MODELO_PADRAO,
+                   reserva: str = MODELO_RESERVA) -> tuple[Extracao, dict]:
+    """Retorna a transcrição e o uso (modelo, tentativas, tokens e custo) da chamada."""
+    return _ler(Path(caminho_pdf).read_bytes(), PROMPT, modelo, reserva)
+
+
+def recortar_pagina(caminho_pdf: str, pagina: int) -> bytes:
+    """Devolve um PDF com só a página pedida (1 = primeira), sem perder a imagem
+    original da página escaneada. Usa o pypdfium2, que o pdfplumber já instala."""
+    import io
+
+    import pypdfium2 as pdfium
+
+    origem = pdfium.PdfDocument(caminho_pdf)
+    novo = pdfium.PdfDocument.new()
+    try:
+        novo.import_pages(origem, [pagina - 1])
+        saida = io.BytesIO()
+        novo.save(saida)
+        return saida.getvalue()
+    finally:
+        novo.close()
+        origem.close()
+
+
+def reler_pagina(caminho_pdf: str, pagina: int, modelo: str = MODELO_PADRAO,
+                 reserva: str = MODELO_RESERVA) -> tuple[Extracao, dict]:
+    """Segunda chamada à IA só com uma página. Os itens voltam com o número da
+    página no PDF original, qualquer que seja o número que o modelo informar."""
+    extracao, uso = _ler(recortar_pagina(caminho_pdf, pagina),
+                         PROMPT_PAGINA.format(pagina=pagina), modelo, reserva)
+    for item in extracao.itens:
+        item.pagina = pagina
     return extracao, uso

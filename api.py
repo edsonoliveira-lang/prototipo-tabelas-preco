@@ -37,7 +37,7 @@ load_dotenv(RAIZ / ".env")
 from extrair import processar  # noqa: E402
 from llm import MODELO_PADRAO, MODELO_RESERVA, ErroIA  # noqa: E402
 
-VERSAO = "1.2.0"
+VERSAO = "1.3.0"
 MOCK = RAIZ / "fixtures" / "leitura_manual_exemplo.json"
 LIMITE_MB = 20
 
@@ -128,9 +128,10 @@ async def extrair(arquivo: UploadFile = File(...), authorization: str | None = H
         TRAVA_EXTRACAO.release()
 
     # Log estruturado: base para monitoramento de volume, revisão e custo.
-    log.info("extracao arquivo=%s modelo_usado=%s tentativas=%s linhas=%s revisar=%s "
-             "custo_brl=%s segundos=%s", arquivo.filename, resumo["modelo_usado"],
-             resumo["tentativas"], resumo["linhas"], resumo["revisar"], resumo["custo_brl"],
-             resumo["segundos"])
+    log.info("extracao arquivo=%s modelo_usado=%s tentativas=%s releituras=%s "
+             "paginas_sem_itens=%s linhas=%s revisar=%s custo_brl=%s segundos=%s",
+             arquivo.filename, resumo["modelo_usado"], resumo["tentativas"],
+             resumo["releituras"], resumo["paginas_sem_itens"], resumo["linhas"],
+             resumo["revisar"], resumo["custo_brl"], resumo["segundos"])
 
     return {**resumo, "nome_planilha": f"{nome}_precos.xlsx", "planilha_base64": planilha}
