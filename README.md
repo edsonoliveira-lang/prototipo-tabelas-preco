@@ -168,12 +168,39 @@ Isso funciona em qualquer versão do nó Set.
 ### Avisos ao revisor
 
 O gatilho processa todo e-mail não lido com o marcador `tabelas-de-preco`, com ou sem
-anexo (filtro `label:tabelas-de-preco is:unread`). Há dois avisos diferentes:
+anexo. Há dois avisos diferentes:
 
 | Situação | Assunto do aviso | Orientação |
 |---|---|---|
 | E-mail sem anexo em PDF | `[SEM PDF] Tabela de preços não recebida: <assunto>` | Pedir a tabela em PDF ao fornecedor |
 | A API falhou após 3 tentativas | `[FALHA] Tabela de preços não processada: <assunto>` | Conferir o serviço em `/saude` e processar manualmente |
+
+### Proteção contra reprocessamento
+
+Na demonstração, a caixa monitorada e a do revisor são a mesma conta. Sem proteção, os
+avisos que o próprio fluxo envia poderiam receber o marcador e ser lidos de novo pelo
+gatilho (um `[REVISAR 9]` com a planilha anexa viraria um `[SEM PDF]` indevido). Por
+isso:
+
+1. **Marcar o original como processado:** depois de qualquer desfecho (planilha
+   enviada, `[SEM PDF]` ou `[FALHA]`), o fluxo aplica o marcador `tabelas-processadas`
+   no e-mail original e o marca como lido.
+2. **Filtro do gatilho:**
+
+   ```
+   label:tabelas-de-preco is:unread -label:tabelas-processadas -subject:REVISAR -subject:"SEM PDF" -subject:FALHA
+   ```
+
+   `-label:tabelas-processadas` e `is:unread` impedem que o mesmo e-mail seja lido duas
+   vezes. A exclusão por assunto cobre só os avisos do próprio fluxo (`[REVISAR n]`,
+   `[SEM PDF]` e `[FALHA]`). O assunto `[OK]`, usado quando nada precisa de revisão,
+   ficou de fora de propósito: excluir `OK` bloquearia e-mails legítimos de
+   fornecedores com essa palavra no assunto.
+
+**Configuração única após importar o fluxo:** crie no Gmail o marcador
+`tabelas-processadas` e selecione-o no nó **Marcar como processado**. O Gmail aplica
+marcadores pelo ID, que é diferente em cada conta, por isso ele não vem preenchido no
+JSON.
 
 ## Próximos passos para produção
 

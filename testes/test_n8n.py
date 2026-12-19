@@ -80,11 +80,29 @@ def nos_gmail():
     return f, {n["name"]: n for n in f["nodes"]}
 
 
-def test_gmail_gatilho_aceita_email_com_marcador_mesmo_sem_anexo():
+def test_gmail_filtro_do_gatilho():
     # Sem has:attachment nem filename:pdf: e-mail com o marcador e sem PDF
-    # também dispara o fluxo, para o revisor ser avisado.
+    # também dispara o fluxo, para o revisor ser avisado. Exclui o que já foi
+    # processado e os avisos do próprio fluxo (revisor e caixa podem ser a mesma).
     _, nos = nos_gmail()
-    assert nos[GATILHO]["parameters"]["filters"]["q"] == "label:tabelas-de-preco is:unread"
+    q = nos[GATILHO]["parameters"]["filters"]["q"]
+    assert q == ('label:tabelas-de-preco is:unread -label:tabelas-processadas '
+                 '-subject:REVISAR -subject:"SEM PDF" -subject:FALHA')
+    assert "-subject:OK" not in q   # bloquearia e-mail legítimo de fornecedor
+
+
+def test_gmail_marca_email_original_como_processado_e_lido():
+    f, nos = nos_gmail()
+    c = f["connections"]
+    for fim in ("Enviar para revisão", "Avisar sem PDF", "Avisar falha"):
+        destinos = [d["node"] for d in c[fim]["main"][0]]
+        assert "Marcar como processado" in destinos, fim
+    assert c["Marcar como processado"]["main"][0][0]["node"] == "Marcar como lido"
+    id_email = f"={{{{ $('{GATILHO}').item.json.id }}}}"
+    processado = nos["Marcar como processado"]["parameters"]
+    assert processado["operation"] == "addLabels" and processado["messageId"] == id_email
+    lido = nos["Marcar como lido"]["parameters"]
+    assert lido["operation"] == "markAsRead" and lido["messageId"] == id_email
 
 
 def test_gmail_anexo_lido_direto_do_gatilho():
