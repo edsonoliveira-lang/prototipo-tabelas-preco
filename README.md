@@ -417,6 +417,20 @@ saiu como "Freijó · Freijó" ou "Assento a 65 cm (balcão) - Freijó · Freij�
 3. **Diagnóstico:** o `avaliar.py` agora mostra "divergência de nome" (mesmo código,
    vigência e preço, nome diferente) separada de "faltando" e "a mais".
 
+### Nota "volta a valer" lida como errata (ALE-65)
+
+**Sintoma:** em 2 de 5 execuções de 19/12 (versão 1.4.0), a banqueta ALE-65 Freijó saiu
+a 1.650,00 de 04/01 a 31/01/2027, quando o certo é o preço promocional de 1.390,00. A
+leitura da tabela estava certa. O modelo classificou a nota "depois de 31/01/2027,
+volta a valer R$ 1.650,00" como errata (`CORRECAO_PRECO`), e a regra de errata
+sobrescreveu a linha promocional. A linha foi para revisão, mas só com alerta MÉDIA.
+
+**Solução** (`regras.aplicar_correcoes`):
+1. Errata com data é tratada como preço a partir da data (`PRECO_A_PARTIR_DE`): a
+   errata vale desde o início da tabela, e a data indica mudança de preço.
+2. Nenhuma correção sobrescreve uma linha em promoção: se tentar, a linha fica como
+   impressa e recebe alerta ALTA.
+
 ### Gemini sobrecarregado (503 UNAVAILABLE)
 
 **Sintoma:** em 19/12/2026, duas chamadas seguidas pelo webhook falharam com

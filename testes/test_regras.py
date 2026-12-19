@@ -73,3 +73,32 @@ def test_valor_ilegivel():
         d["itens"][-1]["precos"][0]["preco_texto"] = "ILEGÍVEL"
     linhas, _, _ = rodar(borrar)
     assert achar(linhas, "CAL-01", "Freijó")[0].situacao == "ILEGÍVEL"
+
+
+# ------------------------------------------- nota "volta a valer" lida como errata
+def _ale65_como_errata(data):
+    def alterar(dados):
+        for c in dados["correcoes"]:
+            if c["codigo"] == "ALE-65":
+                c["tipo"], c["data"] = "CORRECAO_PRECO", data
+    return alterar
+
+
+def test_correcao_com_data_vira_preco_a_partir_de():
+    # Classificação das execuções 1 e 2 de 19/12: CORRECAO_PRECO com data 31/01/2027.
+    linhas, sem_par, _ = rodar(_ale65_como_errata("31/01/2027"))
+    promo = achar(linhas, "ALE-65", "Freijó", "2027-01-04")[0]
+    cheio = achar(linhas, "ALE-65", "Freijó", "2027-02-01")[0]
+    assert (promo.preco, promo.situacao) == (1390.00, "PROMOCAO")
+    assert str(promo.vigencia_fim) == "2027-01-31"
+    assert cheio.preco == 1650.00 and "Confirmado pela seção de correções" in cheio.observacoes
+    assert not any("errata" in m for _, m in promo.alertas + cheio.alertas)
+    assert not sem_par and len(linhas) == 105
+
+
+def test_correcao_sem_data_nao_sobrescreve_promocao():
+    linhas, _, _ = rodar(_ale65_como_errata(None))
+    promo = achar(linhas, "ALE-65", "Freijó", "2027-01-04")[0]
+    assert (promo.preco, promo.situacao) == (1390.00, "PROMOCAO")   # intacta
+    assert any(n == "ALTA" and "preço promocional" in m for n, m in promo.alertas)
+    assert not any("Errata aplicada" in o for o in promo.observacoes)

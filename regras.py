@@ -173,9 +173,22 @@ def aplicar_correcoes(ext: Extracao, linhas: list[Linha]) -> list[str]:
             sem_par.append(f"{c.tipo} {c.codigo} {c.variacao or ''}: nenhum item correspondente ({c.texto_original})")
             continue
 
-        if c.tipo == "CORRECAO_PRECO":
+        tipo = c.tipo
+        if tipo == "CORRECAO_PRECO" and data_c:
+            # Errata vale desde o início da tabela; com data, é preço que muda a
+            # partir dela. O modelo às vezes classifica "depois de 31/01, volta a
+            # valer 1.650" como errata, o que apagava o preço promocional.
+            tipo = "PRECO_A_PARTIR_DE"
+
+        if tipo == "CORRECAO_PRECO":
             novo, _, _ = ler_preco(c.preco_texto or "")
             for l in alvos:
+                if l.situacao == "PROMOCAO":
+                    # Correção nunca sobrescreve preço promocional: a linha fica
+                    # como impressa e a pessoa decide.
+                    l.alertar("ALTA", f"correção do fornecedor tentou substituir o preço promocional; "
+                                      f"linha mantida, conferir com o PDF: {c.texto_original}")
+                    continue
                 if novo is None:
                     l.alertar("ALTA", f"errata ilegível: {c.texto_original}")
                     continue
@@ -183,12 +196,12 @@ def aplicar_correcoes(ext: Extracao, linhas: list[Linha]) -> list[str]:
                 l.alertar("MÉDIA", "valor substituído pela errata da tabela; confirmar")
                 l.preco, l.situacao = novo, "ATIVO"
 
-        elif c.tipo == "DESCONTINUACAO":
+        elif tipo == "DESCONTINUACAO":
             for l in alvos:
                 l.vigencia_fim = min(filter(None, [l.vigencia_fim, data_c]), default=None)
                 l.observacoes.append(f"Sai de linha em {c.data}")
 
-        elif c.tipo == "PRECO_A_PARTIR_DE":
+        elif tipo == "PRECO_A_PARTIR_DE":
             novo, _, _ = ler_preco(c.preco_texto or "")
             seguinte = data_c + timedelta(days=1) if data_c else None
             ja_existe = [l for l in alvos if l.vigencia_inicio == seguinte and l.preco == novo]
