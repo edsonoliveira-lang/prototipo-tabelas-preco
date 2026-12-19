@@ -453,6 +453,24 @@ não há conversão automática confiável.
   vira alerta geral.
 - O `avaliar.py` conta as linhas com texto corrompido, separando nomes e medidas.
 
+### Teste com `gemini-3.5-flash`: descartado pelo limite de tempo
+
+**Teste:** em 19/12, o mesmo script de 5 execuções pelo webhook foi rodado com
+`GEMINI_MODEL=gemini-3.5-flash`, para comparar com o `flash-lite`.
+
+**Resultado:** não houve dados para comparar.
+- A execução 1 recebeu **HTTP 524 depois de 126 s**: a leitura completa com o modelo
+  maior, somada à releitura da página escaneada, passou do limite de cerca de 100 s
+  que a Cloudflare do n8n Cloud impõe a uma resposta síncrona de webhook.
+- As execuções 2 a 5 receberam 424 com "Já existe uma extração em andamento": a
+  extração 1 ainda rodava na API, que aceita uma por vez.
+
+**Decisão:** manter o `gemini-3.5-flash-lite`. Usar um modelo maior exigiria
+processamento assíncrono: o webhook (ou o e-mail) recebe o PDF, responde na hora que a
+tabela entrou na fila, e a planilha é enviada por e-mail ou outro aviso quando a
+extração terminar. O fluxo do Gmail já não depende da resposta síncrona, mas a API
+ainda atende uma extração por vez dentro da mesma requisição.
+
 ### Gemini sobrecarregado (503 UNAVAILABLE)
 
 **Sintoma:** em 19/12/2026, duas chamadas seguidas pelo webhook falharam com
@@ -523,7 +541,9 @@ n8n Cloud encerra a espera em cerca de 100 s, então acordar a API antes evita f
      restrito.
 6. **Infraestrutura de produção.** Plano pago no Render (sem a pausa por inatividade)
    e no n8n; fila para processar várias tabelas sem esbarrar no limite de uma extração
-   por vez; monitoramento e alertas de falha, custo e volume; caixa de e-mail própria
+   por vez, com processamento assíncrono (recebe, enfileira e avisa ao terminar), que
+   também permite usar um modelo maior sem o limite de cerca de 100 s do webhook
+   síncrono; monitoramento e alertas de falha, custo e volume; caixa de e-mail própria
    para receber as tabelas.
 7. **Mais fornecedores.** Montar um gabarito para cada novo layout e acompanhar o
    acerto por fornecedor antes de reduzir a revisão humana.
