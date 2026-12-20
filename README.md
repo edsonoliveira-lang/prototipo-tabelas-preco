@@ -129,9 +129,13 @@ avaliadas com `avaliar.py`:
 | 5 | 105/105 | 0 | 0 | 0 | 0 | 9 | 16,0 s | R$ 0,1003 |
 
 - **4 de 5 perfeitas** e **0 preços errados** nas 5.
-- Na execução 3, o modelo corrompeu caracteres em 103 linhas (20 nomes e 100
+- Na execução 3, o modelo corrompeu caracteres em 103 linhas (22 nomes e 100
   medidas; os preços estavam certos). As 103 foram para revisão com alerta ALTA
   "texto com caracteres corrompidos pela IA", em vez de passarem sem aviso.
+- Dos 22 nomes corrompidos, o `avaliar.py` conta 20 como divergência de nome. Os
+  outros 2 ("MÃ¡rmore branco" e "MÃ¡rmore Marquina", do QUA-45) passam como certos
+  na comparação, porque ela ignora acentos e, sem eles, o texto corrompido fica igual
+  a "marmore". Por isso a contagem de linhas com texto corrompido é mostrada à parte.
 - Nenhuma execução pulou a página 5 nem itens dela; em todas, a releitura conferiu os
   mesmos códigos.
 - A execução 1 é a planilha de entrega.
