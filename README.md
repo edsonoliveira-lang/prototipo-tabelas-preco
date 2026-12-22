@@ -1,6 +1,6 @@
 # Protótipo: tabela de preços em PDF para planilha
 
-Case prático, vaga de Analista de IA e Automação de Processos (Novo Ambiente).
+Case prático de automação com IA, desenvolvido para um processo seletivo de Analista de IA e Automação de Processos.
 
 Lê a tabela de preços de um fornecedor em PDF, em qualquer layout, e gera uma
 planilha com **produto, variação e preço**, já com erratas e promoções aplicadas e
